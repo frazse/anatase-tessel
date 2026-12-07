@@ -1,51 +1,51 @@
-![Tux beside a yellow oven baking cookies](./res/oven.png)
+# Anatase Tessel (experimental)
 
-# Custom Image Template
+An x86_64 bootc image combining the KDE-free [Anatase stable base](https://github.com/anatase-org/template) with [Tessel Desktop](https://github.com/GloriousEggroll/tessel-desktop).
 
-Make your own custom Anatase image! Anatase is designed to be lean and unopinionated, while not needing extension for normal use. But you might want to mess with the image to add your own tools, or toy around.
+## Design
 
-Anatase is a normal container image you can download from `i.anatase.org/anatase:stable` and then add your own packages. It is based on the latest version of Fedora, so anything you would install or modify on a fedora container you can do here. In this repository, you can find a template containerfile for building your own image.
+- Keep Anatase's kernel, graphics stack and handheld support.
+- Rebuild Tessel's upstream Fedora RPM specs on the same base as the final image. Do not enable Nobara's Fedora 44 repositories on Fedora 45.
+- Install Tessel system-wide, including the compositor, login manager, settings, applications and portal.
+- Build tools and source files stay in the builder stage.
+- The upstream packaging snapshot is pinned by `TESSEL_REF` in the Containerfile. Each spec also pins its own source revision.
 
-Anatase also provides a base image (`i.anatase.org/base:stable`) which is the same Anatase you know with gamemode, Nvidia drivers, and everything included, but without KDE. This way, you can add your own Desktop Environment and experiment with tiling managers, Gnome, Cosmic, or anything else. The base image is built with the same tested packages as the main image so it is a perfect environment to become your own distribution builder and learn about containers.
+## Build
 
-## Using the template
-To use this template, select `Use this template`, clone it, or clone this repository:
-```bash
-git clone https://github.com/anatase-org/template my-anatase
-cd my-anatase
+Enable Actions on this fork if necessary, then run **Actions → Build Custom Image → Run workflow** on main. Pushes to main also trigger a build. The first compilation may take a long time. A successful build publishes:
+
+```
+ghcr.io/frazse/anatase-tessel:latest
 ```
 
-Then, customize `Containerfile` to your liking. When done, if on an Anatase system, you can run `./update.sh` from the terminal to update to that image and run it again periodically to access the latest versions. Do not run `./update.sh` in Spaces. If your IDE is in a Space, open the folder using a host terminal and run it there.
+Check the package visibility/access before deploying on a host. Do not switch to this image until the build is green.
 
-### On Github actions
-A [build.yml](./.github/workflows/build.yml) Github workflow is provided that allows you to go to your fork, select `Actions > Build Custom Image > Run Workflow`. This will build the image and upload it under `ghcr.io/<your-username>/my-anatase`.
+## Test on an existing Anatase installation
 
-Then, you can switch to it with:
+Back up important data and keep the previous deployment available. If the image is publicly accessible:
+
 ```bash
-sudo bootc switch ghcr.io/<my-username>/my-anatase
+sudo bootc switch ghcr.io/frazse/anatase-tessel:latest
+sudo reboot
 ```
 
-Afterwards, the automatic updater will pick it up and handle updates for you, or you can manually do `sudo bootc update`.
+To return to the original image, select the previous deployment at boot or use:
 
-You can edit [build.yml](./.github/workflows/build.yml) to switch `my-anatase` to something else, enable build on pushes, and run the workflow on a schedule.
+```bash
+sudo bootc switch i.anatase.org/anatase:stable
+sudo reboot
+```
 
-> [!NOTE]
-> **Remember:** use `FROM i.anatase.org/base:stable` when you want to use a different Desktop Environment. To extend Anatase, use `FROM i.anatase.org/anatase:stable` 
+For a local container build (not in a Space):
 
-## Examples
+```bash
+sudo podman build --pull=always --squash -t localhost/anatase-tessel:latest .
+```
 
-In the [`./examples`](./examples/) folder, you will find Containerfiles for inspiration, such as ones for Gnome and Cosmic. Feel free to experiment and then PR new examples as well!
+## Validation status
 
-## Frequently Asked Questions
-The base image does not include a "Return to Gamemode" shortcut or autologin
-settings in Handheld Daemon as they are KDE specific. You can configure your Desktop Environment to autologin to "Gamemode" instead.
+Experimental, not yet boot-tested. Fedora 45 dependencies and compilation must pass CI first. Test Tessel login, Wayland session, audio, Bluetooth, screen sharing, GPU acceleration, suspend/resume, touchscreen and controller support before daily use.
 
-Gnome supports selecting a session only if you have a password set (gear on the bottom right), otherwise it automatically logs in and blocks you from accessing the button. This is a Gnome issue.
+The base retains Steam Game Mode components, but Tessel login/session integration, return-to-game-mode shortcuts, autologin and monitor mirroring/hotplug restoration are not validated. Switching from KDE can also make previously stored KWallet secrets unavailable to the new desktop.
 
-Anatase uses kwallet for secret management. When you switch desktop environments you will lose your secrets, such as various logins in browsers and your IDE credentials (VS Code uses it for your Github login). The examples use the new secret manager oo7, but it is not ready for KDE at this time. This means you can switch through them without losing your secrets.
-
-Lightdm (the Greeter used by Cinnamon and XFCE) does not respect the panel rotation reported by the kernel, so the Steam Deck has the login screen rotated 90 degrees (other portrait panels as well). They also do not associate the touchscreen correctly, so rotating the screen breaks the touchscreen. It does not re-initialize properly when exiting gamemode so you will get a black screen (PRs welcome if you fix it). Without a virtual keyboard, you cannot log in on handhelds.
-
-Cosmic's first boot dialog does not scale properly on handhelds, so you will not be able to complete it without an external display.
-
-**You can rebase between desktop environments arbitrarily, without reinstalling, and face minimal issues (other than losing your secrets).** If you face any issues when rebasing back to KDE, you can open an issue in this repository.
+Upstream template and Tessel licensing remain with their respective projects.
