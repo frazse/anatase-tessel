@@ -15,8 +15,8 @@ on:
   #   - cron: '00 07 * * 1,3,5' # Monday, Wednesday, Friday at 07:00 UTC
   
   # Enable below to run this action when you push changes
-  # push:
-  #   branches: [master, main]
+  push:
+    branches: [main]
 
   # This allows you to manually run the action through the GitHub Actions UI
   workflow_dispatch:
@@ -24,7 +24,7 @@ on:
 env:
   # Customize the image name
   # It will be published at ghcr.io/<your-github-username>/IMAGE_NAME:latest
-  IMAGE_NAME: my-anatase
+  IMAGE_NAME: anatase-tessel
 
 permissions:
   contents: read
@@ -39,6 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h
 
       - name: Log in to GHCR
         env:
