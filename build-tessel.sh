@@ -24,10 +24,46 @@ fi
 # Resolve build dependencies using Anatase/Fedora repos only.
 dnf -y builddep "${specs[@]}"
 
-# Download each spec's pinned sources and vendor tarball. Never install Nobara RPMs.
+# Upstream's vendor release assets may not be published. Recreate missing
+# archives from the exact spec-pinned source and Cargo.lock, as upstream does.
+export CARGO_HOME="$work/vendor-cargo-home"
+mkdir -p "$CARGO_HOME"
+ensure_sources() {
+    local spec="$1" source_url vendor_url archive vendor lock actual tmp
+    spectool -g -C "$topdir/SOURCES" "$spec"
+    source_url=$(rpmspec -P "$spec" | sed -n 's/^Source0:[[:space:]]*//p')
+    vendor_url=$(rpmspec -P "$spec" | sed -n 's/^Source1:[[:space:]]*//p')
+    case "$vendor_url" in
+        */releases/download/vendor-*/tessel-desktop-vendor-*.tar.xz)
+            vendor="$topdir/SOURCES/${vendor_url##*/}"
+            if [[ ! -s "$vendor" ]]; then
+                archive="$topdir/SOURCES/${source_url##*/}"
+                test -s "$archive"
+                lock=${vendor##*-}
+                lock=${lock%.tar.xz}
+                tmp=$(mktemp -d "$work/vendor.XXXXXX")
+                mkdir "$tmp/src"
+                tar -xzf "$archive" -C "$tmp/src" --strip-components=1
+                actual=$(sha256sum "$tmp/src/Cargo.lock" | cut -c1-12)
+                if [[ "$actual" != "$lock" ]]; then
+                    echo "Cargo.lock hash mismatch: $actual != $lock" >&2
+                    return 1
+                fi
+                echo "Generating missing vendor archive for lock $lock"
+                (cd "$tmp/src" && cargo vendor --locked --versioned-dirs "$tmp/vendor")
+                find "$tmp/vendor" -path '*/windows*' \( -name '*.a' -o -name '*.lib' \) -delete
+                tar -C "$tmp" -cJf "$vendor.tmp" vendor
+                mv "$vendor.tmp" "$vendor"
+                rm -rf "$tmp"
+            fi
+            ;;
+    esac
+}
+
+# Download each spec's pinned sources. Never install Nobara RPMs.
 for spec in "${specs[@]}"; do
     echo "=== Building $spec ==="
-    spectool -g -C "$topdir/SOURCES" "$spec"
+    ensure_sources "$spec"
     rpmbuild -bb --define "_topdir $topdir" --define "tessel_cargo_target_dir $work/target" "$spec"
 done
 find "$topdir/RPMS" -name '*.rpm' -exec cp -t /out {} +
