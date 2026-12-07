@@ -10,8 +10,11 @@ git -C "$work/source" remote add origin https://github.com/GloriousEggroll/tesse
 git -C "$work/source" fetch --depth=1 origin "$TESSEL_REF"
 git -C "$work/source" checkout --detach FETCH_HEAD
 
-rpmdev-setuptree
-topdir=$(rpm --eval '%{_topdir}')
+# Anatase's bootc image does not expose a conventional root home.
+export HOME="$work/home"
+topdir="$work/rpmbuild"
+mkdir -p "$HOME" "$topdir"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+printf '%%_topdir %s\n' "$topdir" > "$HOME/.rpmmacros"
 mapfile -t specs < <(find "$work/source/distribution/fedora" -mindepth 2 -maxdepth 2 -name '*.spec' | sort)
 if (( ${#specs[@]} < 30 )); then
     echo "Unexpectedly few Tessel specs" >&2
@@ -24,8 +27,8 @@ dnf -y builddep "${specs[@]}"
 # Download each spec's pinned sources and vendor tarball. Never install Nobara RPMs.
 for spec in "${specs[@]}"; do
     echo "=== Building $spec ==="
-    spectool -g -R "$spec"
-    rpmbuild -bb --define "tessel_cargo_target_dir $work/target" "$spec"
+    spectool -g -C "$topdir/SOURCES" "$spec"
+    rpmbuild -bb --define "_topdir $topdir" --define "tessel_cargo_target_dir $work/target" "$spec"
 done
 find "$topdir/RPMS" -name '*.rpm' -exec cp -t /out {} +
 test -n "$(find /out -name 'tessel-meta-*.rpm' -print -quit)"
