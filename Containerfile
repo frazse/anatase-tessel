@@ -20,7 +20,7 @@ RUN systemctl enable --force tessel-login.service \
     && systemctl set-default graphical.target \
     && rpm -q tessel-meta tessel-wc xdg-desktop-portal-tessel \
     && test -x /usr/bin/tessel-wc \
-    && test -x /usr/bin/tessel-session-launch
+    && test -x /usr/lib/tessel/tessel-session-launch
 
 # Anatase template cleanup.
 RUN rm -rf /var && mkdir -p /var/tmp
