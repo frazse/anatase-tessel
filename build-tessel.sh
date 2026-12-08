@@ -21,6 +21,15 @@ if (( ${#specs[@]} < 30 )); then
     exit 1
 fi
 
+# Nobara's shell spec makes video wallpaper tools mandatory. Fedora's
+# ffmpeg-free already provides ffprobe and its corresponding libraries.
+# mpvpaper is optional at runtime (the settings UI detects its absence).
+shell_spec="$work/source/distribution/fedora/tessel-shell/tessel-shell.spec"
+sed -i -E \
+    -e 's/^Requires:[[:space:]]+mpvpaper[[:space:]]*$/Recommends:     mpvpaper/' \
+    -e 's/^Requires:[[:space:]]+ffmpeg-libs[[:space:]]*$/Requires:       (ffmpeg-libs or ffmpeg-free)/' \
+    "$shell_spec"
+
 # Resolve build dependencies using Anatase/Fedora repos only.
 dnf -y builddep "${specs[@]}"
 
