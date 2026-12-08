@@ -41,8 +41,8 @@ For a local container build (not in a Space):
 ```bash
 base=i.anatase.org/base:stable
 digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base")
-sudo bash prepare-rpms.sh "$base@$digest"
-sudo podman build --pull=always --squash --build-arg "BASE_IMAGE=$base@$digest" -t localhost/anatase-tessel:latest .
+sudo bash prepare-rpms.sh "${base%:stable}@$digest"
+sudo podman build --pull=always --squash --build-arg "BASE_IMAGE=${base%:stable}@$digest" -t localhost/anatase-tessel:latest .
 ```
 
 ## Validation status

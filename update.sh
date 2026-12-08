@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 image="localhost/my-anatase:latest"
 base=i.anatase.org/base:stable
 digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base")
-bash prepare-rpms.sh "$base@$digest"
-podman build --network=host --pull=always --file Containerfile --build-arg "BASE_IMAGE=$base@$digest" --tag "$image" .
+bash prepare-rpms.sh "${base%:stable}@$digest"
+podman build --network=host --pull=always --file Containerfile --build-arg "BASE_IMAGE=${base%:stable}@$digest" --tag "$image" .
 bootc switch --transport containers-storage "$image"
 bootc update

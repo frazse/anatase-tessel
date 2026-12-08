@@ -57,7 +57,7 @@ jobs:
           base_image=i.anatase.org/base:stable
           digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base_image")
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
-          base_pinned="$base_image@$digest"
+          base_pinned="${base_image%:stable}@$digest"
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:latest"
 
           version=$(skopeo inspect --no-tags "docker://$base_pinned" | \
