@@ -1,0 +1,43 @@
+name: Build temporary libextest test
+on:
+  push:
+    branches: [experimental/libextest]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Extest source
+        run: |
+          git init extest-source
+          git -C extest-source remote add origin https://github.com/Supreeeme/extest.git
+          git -C extest-source fetch --depth=1 origin f4455a815faf3b366fff149a9dcf3ff194e0b879
+          git -C extest-source checkout --detach FETCH_HEAD
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+          rustup toolchain install 1.90.0 --profile minimal --target i686-unknown-linux-gnu,x86_64-unknown-linux-gnu
+      - name: Compile both architectures
+        run: |
+          cd extest-source
+          cargo +1.90.0 build --locked --release --target x86_64-unknown-linux-gnu
+          cargo +1.90.0 build --locked --release --target i686-unknown-linux-gnu
+          mkdir -p ../extest-test
+          cp target/x86_64-unknown-linux-gnu/release/libextest.so ../extest-test/libextest-64.so
+          cp target/i686-unknown-linux-gnu/release/libextest.so ../extest-test/libextest-32.so
+          cp LICENSE ../extest-test/LICENSE
+          cd ..
+          cp experimental/extest/test-steam.sh extest-test/
+          cd extest-test
+          file libextest-*.so
+          sha256sum libextest-*.so > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extest-test
+          path: extest-test/
+          if-no-files-found: error
+          retention-days: 7
