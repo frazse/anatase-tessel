@@ -179,7 +179,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     applied = candidate = last_focus = last_games = last_states = None
     changed = attempted = 0.0
-    log(f"AutoFix v4: Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v5: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
             if not steam_running():
@@ -205,7 +205,7 @@ def main():
                 candidate, changed = target, now
                 log(f"Target layout: {target}")
             if now - changed >= 0.5 and now - attempted >= 2 and (
-                target != applied or (games and now - attempted >= (4 if target == DESKTOP else 20))
+                target != applied or (target != DESKTOP and now - attempted >= 20)
             ):
                 attempted = now
                 if force(target):
