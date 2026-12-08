@@ -1,0 +1,5 @@
+#!/bin/sh
+# Experimental, opt-in XWayland launcher. Do not select this until the backend
+# has an authorized EIS implementation. The stock path remains the default.
+set -eu
+exec /usr/bin/Xwayland -enable-ei-portal "$@"
