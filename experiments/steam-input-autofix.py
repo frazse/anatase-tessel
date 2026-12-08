@@ -77,6 +77,27 @@ def process_app(pid, games):
     return None
 
 
+def executable_names(p):
+    names = set()
+    for getter in (
+        lambda: (p / "comm").read_text().strip(),
+        lambda: os.readlink(p / "exe"),
+        lambda: os.fsdecode((p / "cmdline").read_bytes().split(b"\0", 1)[0]),
+    ):
+        try:
+            name = getter().replace("\\", "/").rsplit("/", 1)[-1]
+            if name:
+                names.add(name.casefold())
+        except OSError:
+            pass
+    return names
+
+
+def normalized_name(name):
+    # Native Linux builds often append a platform/architecture suffix.
+    return re.sub(r"[._-](?:x86_64|x86|amd64|aarch64|linux64|linux32|linux|64|32)$", "", name.casefold())
+
+
 def process_class_app(cls, games):
     # Match the actual executable name, never a free-form window title.
     # Require all matching processes to resolve to the same Steam AppID.
@@ -87,8 +108,8 @@ def process_class_app(cls, games):
         try:
             if not p.name.isdigit() or p.stat().st_uid != os.getuid():
                 continue
-            comm = (p / "comm").read_text().strip().casefold()
-            if comm != cls.casefold():
+            names = executable_names(p)
+            if not any(normalized_name(name) == normalized_name(cls) for name in names):
                 continue
             ids.add(process_app(int(p.name), games))
         except OSError:
@@ -159,9 +180,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game-title", help="Unique game window title substring for steam_app_0 fallback")
     parser.add_argument("--game-class", default="steam_app_0", help="Exact window class for title fallback")
+    parser.add_argument("--inspect", action="store_true", help="List detected game processes and executable names")
     parser.add_argument("--helper", help="Override Tessel window helper path")
     parser.add_argument("--force", type=int, help="Send one profile request and exit (stop the watcher first)")
     args = parser.parse_args()
+    if args.inspect:
+        games = scan_games()
+        log(f"Running Steam AppIDs: {sorted(games)}")
+        for p in PROC.iterdir():
+            try:
+                if not p.name.isdigit() or p.stat().st_uid != os.getuid():
+                    continue
+                app = process_app(int(p.name), games)
+                if app is not None:
+                    log(f"{app}: PID {p.name}: {sorted(executable_names(p))}")
+            except OSError:
+                pass
+        return
     if args.force is not None:
         if not steam_running():
             parser.error("Steam is not running")
@@ -179,7 +214,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     applied = candidate = last_focus = last_games = last_states = None
     changed = attempted = 0.0
-    log(f"AutoFix v5: Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v6: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
             if not steam_running():
