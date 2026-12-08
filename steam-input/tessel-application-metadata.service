@@ -1,0 +1,12 @@
+[Unit]
+Description=Tessel automatic game and AppImage metadata
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecCondition=/usr/bin/test -n ${WAYLAND_DISPLAY}
+ExecStart=/usr/bin/python3 /usr/libexec/anatase-tessel/application-metadata.py --watch
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=5
