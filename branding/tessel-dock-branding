@@ -1,0 +1,17 @@
+#!/bin/sh
+# Tessel prefers these per-user icons to its embedded Nobara marks.
+# Use the original Anatase assets, without overwriting existing custom icons.
+set -eu
+icons="${XDG_DATA_HOME:-$HOME/.local/share}/tessel/dock/icons"
+mkdir -p "$icons"
+for variant in dark light; do
+    case "$variant" in
+        dark) source=/usr/share/icons/breeze-dark/places/48/start-here.svg
+              name=tessel-dock-app-menu.svg ;;
+        light) source=/usr/share/icons/breeze/places/48/start-here.svg
+               name=tessel-dock-app-menu-on-light.svg ;;
+    esac
+    if [ ! -e "$icons/$name" ] && [ ! -L "$icons/$name" ]; then
+        ln -s "$source" "$icons/$name"
+    fi
+done

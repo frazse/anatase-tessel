@@ -23,6 +23,15 @@ RUN for unit in tessel-dock tessel-shell tessel-notifications; do \
             > "/usr/lib/systemd/user/$unit.service.d/90-gtk-background-effect.conf" || exit 1; \
     done
 
+# Use the stock Anatase launcher marks before the dock starts. Keep user overrides.
+COPY branding/tessel-dock-branding /usr/libexec/anatase-tessel/tessel-dock-branding
+RUN chmod 0755 /usr/libexec/anatase-tessel/tessel-dock-branding \
+    && sh -n /usr/libexec/anatase-tessel/tessel-dock-branding \
+    && test -s /usr/share/icons/breeze-dark/places/48/start-here.svg \
+    && test -s /usr/share/icons/breeze/places/48/start-here.svg \
+    && printf '%s\n' '[Service]' 'ExecStartPre=-/usr/libexec/anatase-tessel/tessel-dock-branding' \
+        > /usr/lib/systemd/user/tessel-dock.service.d/95-anatase-branding.conf
+
 # One-way Game Mode handoff from the authenticated Tessel session.
 COPY gamemode/tessel-session-launch /usr/libexec/anatase-tessel/tessel-session-launch
 COPY gamemode/return-to-gamemode /usr/bin/return-to-gamemode
