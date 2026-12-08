@@ -1,0 +1,61 @@
+--- a/components/shell/src/switcher/mod.rs
++++ b/components/shell/src/switcher/mod.rs
+@@ -26,6 +26,9 @@
+     application: gtk::Application,
+     pub model: RefCell<MruSwitcher>,
+     catalog: RefCell<Option<AppCatalog>>,
++    catalog_monitor: gio::AppInfoMonitor,
++    catalog_handler: RefCell<Option<glib::SignalHandlerId>>,
++    catalog_dirty: Cell<bool>,
+     pub view: RefCell<Option<Rc<SwitcherView>>>,
+     audio: RefCell<Option<Rc<dyn Audio>>>,
+     audio_factory: AudioFactory,
+@@ -67,6 +70,7 @@
+         };
+         let switcher = Rc::new(Self {
+             application: application.clone(), model: RefCell::default(), catalog: RefCell::new(catalog), view: RefCell::new(None),
++            catalog_monitor: gio::AppInfoMonitor::get(), catalog_handler: RefCell::new(None), catalog_dirty: Cell::new(false),
+             audio: RefCell::new(None), audio_factory: audio_factory.unwrap_or_else(|| Rc::new(audio::default_audio)),
+             view_factory, backend, closed: Cell::new(false), mode: Cell::new(Mode::Hidden), alt_check: RefCell::new(None),
+             modifiers_idle: RefCell::new(None), gesture_closed: Cell::new(false), last_alt: Cell::new(false),
+@@ -82,6 +86,16 @@
+             }
+         });
+         *switcher.seat_handler.borrow_mut() = Some(handler);
++        let weak = Rc::downgrade(&switcher);
++        let handler = switcher.catalog_monitor.connect_changed(move |_| {
++            if let Some(s) = weak.upgrade() {
++                s.catalog_dirty.set(true);
++                if s.mode.get() != Mode::Hidden {
++                    s.render();
++                }
++            }
++        });
++        *switcher.catalog_handler.borrow_mut() = Some(handler);
+         switcher.bind_keyboard();
+         switcher.backend.start();
+         switcher
+@@ -378,8 +392,13 @@
+ 
+     pub fn render(&self) {
+         let Some(view) = self.view.borrow().clone() else { return };
++        let dirty = self.catalog_dirty.replace(false);
+         if self.catalog.borrow().is_none() {
+             *self.catalog.borrow_mut() = Some(AppCatalog::new());
++        } else if dirty {
++            if let Some(catalog) = self.catalog.borrow_mut().as_mut() {
++                catalog.refresh();
++            }
+         }
+         let audio = self.audio.borrow().clone();
+         let windows = self.backend.windows();
+@@ -522,6 +541,9 @@
+         }
+         self.cancel();
+         self.backend.close();
++        if let Some(handler) = self.catalog_handler.borrow_mut().take() {
++            self.catalog_monitor.disconnect(handler);
++        }
+         if let Some((keyboard, handler)) = self.keyboard.borrow_mut().take() {
+             keyboard.disconnect(handler);
+         }
