@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tessel Steam Input
+Exec=/usr/bin/systemctl --user start --no-block tessel-steam-input.service
+OnlyShowIn=Tessel;
+NoDisplay=true
+Terminal=false
