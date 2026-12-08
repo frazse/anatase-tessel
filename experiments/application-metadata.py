@@ -406,11 +406,14 @@ def steam_command(app,config):
 def main():
     parser=argparse.ArgumentParser(description="Generate missing desktop metadata")
     parser.add_argument("--watch",action="store_true")
+    parser.add_argument("--refresh-shell",action="store_true",help="Restart Tessel Shell once after adding entries (temporary workaround)")
     parser.add_argument("--helper",default="/usr/lib/tessel/tessel-dock-toplevel")
     args=parser.parse_args()
     while True:
         games=metadata(); existing=installed_classes(); running=scan_games()
+        original=set(existing)
         for app,(name,root,config) in games.items():
+            if re.match(r"^(Proton(?:\s|$)|Steam Linux Runtime(?:\s|$)|Steamworks Common Redistributables$)",name,re.I): continue
             entry(f"steam_app_{app}",name,steam_icon(app,root,config),
                   steam_command(app,config),existing)
         _,windows=snapshot(args.helper)
@@ -426,6 +429,9 @@ def main():
             else:
                 info=appimage_metadata(cls)
                 if info: entry(cls,*info,existing)
+        if args.refresh_shell and existing != original:
+            log("Refreshing Tessel Shell once after metadata changes")
+            subprocess.run(["systemctl","--user","restart","tessel-shell.service"],check=True,timeout=20)
         if not args.watch: break
         time.sleep(10)
 
