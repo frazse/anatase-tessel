@@ -47,6 +47,57 @@ def steam_running():
     return STEAM in result.stdout.split()
 
 
+def process_app(pid, games):
+    """Resolve a host process through Steam's launch environment or ancestry."""
+    visited = set()
+    while pid > 1 and pid not in visited:
+        visited.add(pid)
+        p = PROC / str(pid)
+        try:
+            if p.stat().st_uid != os.getuid():
+                break
+            env = dict(item.split(b"=", 1) for item in
+                       (p / "environ").read_bytes().split(b"\0") if b"=" in item)
+            for key in (b"SteamAppId", b"SteamGameId", b"SteamOverlayGameId"):
+                raw = env.get(key, b"")
+                if raw.isdigit():
+                    number = int(raw)
+                    for app in (number, number >> 32):
+                        if app in games:
+                            return app
+        except OSError:
+            pass
+        try:
+            ids = app_ids((p / "cmdline").read_bytes().split(b"\0")) & games
+            if len(ids) == 1:
+                return next(iter(ids))
+            pid = int((p / "stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return None
+
+
+def process_class_app(cls, games):
+    # Match the actual executable name, never a free-form window title.
+    # Require all matching processes to resolve to the same Steam AppID.
+    if not cls or cls.casefold() in {"steam", "steam_app_0"}:
+        return None
+    ids = set()
+    for p in PROC.iterdir():
+        try:
+            if not p.name.isdigit() or p.stat().st_uid != os.getuid():
+                continue
+            comm = (p / "comm").read_text().strip().casefold()
+            if comm != cls.casefold():
+                continue
+            ids.add(process_app(int(p.name), games))
+        except OSError:
+            pass
+    if len(ids) == 1:
+        return next(iter(ids))
+    return None
+
+
 def resolve(window, games, game_title=None, game_class="steam_app_0"):
     if not window or not games:
         return DESKTOP
@@ -55,6 +106,9 @@ def resolve(window, games, game_title=None, game_class="steam_app_0"):
     match = re.fullmatch(r"steam_app_([0-9]+)", cls, re.I)
     if match and int(match[1]) in games:
         return int(match[1])
+    app = process_class_app(cls, games)
+    if app is not None:
+        return app
     # Some XWayland games report steam_app_0. Only use the single-game
     # fallback for a matching game title explicitly supplied by the tester.
     if (len(games) == 1 and game_title
@@ -125,7 +179,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     applied = candidate = last_focus = last_games = last_states = None
     changed = attempted = 0.0
-    log(f"AutoFix v3: Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v4: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
             if not steam_running():
