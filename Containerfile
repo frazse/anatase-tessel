@@ -66,5 +66,12 @@ RUN install -d /usr/lib/systemd/system/hhd.service.d \
         "Environment=\"HHD_BOOTC_FALLBACK_IMG=ghcr.io/frazse/anatase-tessel:${IMAGE_CHANNEL}\"" \
         > /usr/lib/systemd/system/hhd.service.d/99-anatase-tessel-updates.conf
 
+# Gamescope must start without inherited desktop display variables, including
+# empty values left by D-Bus activation environment cleanup.
+RUN install -d /usr/lib/systemd/user/anatase-gamemode.service.d \
+    && printf '%s\n' '[Service]' \
+        'UnsetEnvironment=DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY TESSEL_WC_PID' \
+        > /usr/lib/systemd/user/anatase-gamemode.service.d/90-tessel-display-cleanup.conf
+
 # Anatase template cleanup.
 RUN rm -rf /var && mkdir -p /var/tmp
