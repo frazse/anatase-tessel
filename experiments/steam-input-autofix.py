@@ -47,7 +47,7 @@ def steam_running():
     return STEAM in result.stdout.split()
 
 
-def resolve(window, games, game_title=None):
+def resolve(window, games, game_title=None, game_class="steam_app_0"):
     if not window or not games:
         return DESKTOP
     cls = window.get("app_id", "")
@@ -57,7 +57,9 @@ def resolve(window, games, game_title=None):
         return int(match[1])
     # Some XWayland games report steam_app_0. Only use the single-game
     # fallback for a matching game title explicitly supplied by the tester.
-    if len(games) == 1 and game_title and game_title.casefold() in title.casefold():
+    if (len(games) == 1 and game_title
+            and cls.casefold() == game_class.casefold()
+            and game_title.casefold() in title.casefold()):
         return next(iter(games))
     return DESKTOP
 
@@ -102,6 +104,7 @@ def force(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game-title", help="Unique game window title substring for steam_app_0 fallback")
+    parser.add_argument("--game-class", default="steam_app_0", help="Exact window class for title fallback")
     parser.add_argument("--helper", help="Override Tessel window helper path")
     parser.add_argument("--force", type=int, help="Send one profile request and exit (stop the watcher first)")
     args = parser.parse_args()
@@ -122,7 +125,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     applied = candidate = last_focus = last_games = last_states = None
     changed = attempted = 0.0
-    log(f"AutoFix v2: Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v3: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
             if not steam_running():
@@ -142,7 +145,7 @@ def main():
             if focus != last_focus:
                 log(f"Focus: {focus!r}")
                 last_focus = focus
-            target = resolve(window, games, args.game_title)
+            target = resolve(window, games, args.game_title, args.game_class)
             now = time.monotonic()
             if candidate != target:
                 candidate, changed = target, now
