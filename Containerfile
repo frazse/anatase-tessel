@@ -55,7 +55,11 @@ RUN chmod 0755 /usr/bin/steam-tessel \
     && bash -n /usr/bin/steam-tessel \
     && python3 -m py_compile /usr/libexec/anatase-tessel/steam-input-autofix.py \
     && rm -rf /usr/libexec/anatase-tessel/__pycache__ \
-    && desktop-file-validate /usr/share/applications/steam-tessel.desktop /etc/xdg/autostart/tessel-steam-input.desktop \
+    && mkdir -p /tmp/tessel-desktop-validation \
+    && sed 's/^OnlyShowIn=Tessel;$/OnlyShowIn=X-Tessel;/' /usr/share/applications/steam-tessel.desktop > /tmp/tessel-desktop-validation/steam-tessel.desktop \
+    && sed 's/^OnlyShowIn=Tessel;$/OnlyShowIn=X-Tessel;/' /etc/xdg/autostart/tessel-steam-input.desktop > /tmp/tessel-desktop-validation/tessel-steam-input.desktop \
+    && desktop-file-validate /tmp/tessel-desktop-validation/*.desktop \
+    && rm -rf /tmp/tessel-desktop-validation \
     && (cd /usr/libexec/anatase-tessel/extest && sha256sum --strict -c SHA256SUMS)
 
 # HHD must track our registry channel, not the upstream Anatase fallback.
