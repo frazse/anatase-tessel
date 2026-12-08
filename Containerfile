@@ -44,5 +44,12 @@ RUN chmod 0755 /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return
     && bash -n /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return-to-gamemode \
     && desktop-file-validate /usr/share/applications/return-to-gamemode.desktop
 
+# HHD must track our registry channel, not the upstream Anatase fallback.
+RUN install -d /usr/lib/systemd/system/hhd.service.d \
+    && printf '%s\n' '[Service]' \
+        'Environment="HHD_BOOTC_BRANCHES=latest:Latest"' \
+        'Environment="HHD_BOOTC_FALLBACK_IMG=ghcr.io/frazse/anatase-tessel:latest"' \
+        > /usr/lib/systemd/system/hhd.service.d/99-anatase-tessel-updates.conf
+
 # Anatase template cleanup.
 RUN rm -rf /var && mkdir -p /var/tmp
