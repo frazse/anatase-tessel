@@ -77,7 +77,10 @@ def snapshot(helper):
             ready = True
     if not ready:
         raise RuntimeError("Tessel window helper did not become ready")
-    return next((w for w in windows.values() if w.get("activated")), None)
+    active = [w for w in windows.values()
+              if w.get("activated") and not w.get("minimized")]
+    # Do not pick a game arbitrarily if the compositor reports conflicting focus.
+    return (active[0] if len(active) == 1 else None), list(windows.values())
 
 
 def force(app):
@@ -100,7 +103,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game-title", help="Unique game window title substring for steam_app_0 fallback")
     parser.add_argument("--helper", help="Override Tessel window helper path")
+    parser.add_argument("--force", type=int, help="Send one profile request and exit (stop the watcher first)")
     args = parser.parse_args()
+    if args.force is not None:
+        if not steam_running():
+            parser.error("Steam is not running")
+        raise SystemExit(0 if force(args.force) else 1)
     helper = args.helper or next((p for p in [
         "/usr/lib/tessel/tessel-dock-toplevel",
         "/usr/libexec/tessel/tessel-dock-toplevel",
@@ -112,9 +120,9 @@ def main():
     if not os.environ.get("WAYLAND_DISPLAY"):
         parser.error("Run from a terminal in the Tessel desktop session")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    applied = candidate = last_focus = last_games = None
+    applied = candidate = last_focus = last_games = last_states = None
     changed = attempted = 0.0
-    log(f"Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v2: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
             if not steam_running():
@@ -122,7 +130,11 @@ def main():
                 time.sleep(2)
                 continue
             games = scan_games()
-            window = snapshot(helper)
+            window, windows = snapshot(helper)
+            states = sorted((str(w.get("app_id")), str(w.get("title")), bool(w.get("activated")), bool(w.get("minimized"))) for w in windows)
+            if states != last_states:
+                log(f"Windows (class, title, active, minimized): {states!r}")
+                last_states = states
             focus = (window.get("app_id"), window.get("title")) if window else None
             if games != last_games:
                 log(f"Running Steam AppIDs: {sorted(games)}")
@@ -136,7 +148,7 @@ def main():
                 candidate, changed = target, now
                 log(f"Target layout: {target}")
             if now - changed >= 0.5 and now - attempted >= 2 and (
-                target != applied or (target != DESKTOP and now - attempted >= 20)
+                target != applied or (games and now - attempted >= (4 if target == DESKTOP else 20))
             ):
                 attempted = now
                 if force(target):
