@@ -8,7 +8,7 @@ on:
 
   # Enable below to run this action when you push changes
   push:
-    branches: [main]
+    branches: [main, experimental/steam-input-image]
 
   # This allows you to manually run the action through the GitHub Actions UI
   workflow_dispatch:
@@ -23,12 +23,58 @@ permissions:
   packages: write
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   # Let an active RPM build finish and populate the cache before the next build.
   cancel-in-progress: false
 
 jobs:
+  extest:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/cache@v4
+        id: extest-cache
+        with:
+          path: .extest-libs
+          key: extest-ubuntu22-rust190-f4455a815faf3b366fff149a9dcf3ff194e0b879-v1
+      - name: Fetch pinned Extest source
+        if: steps.extest-cache.outputs.cache-hit != 'true'
+        run: |
+          git init extest-source
+          git -C extest-source remote add origin https://github.com/Supreeeme/extest.git
+          git -C extest-source fetch --depth=1 origin f4455a815faf3b366fff149a9dcf3ff194e0b879
+          git -C extest-source checkout --detach FETCH_HEAD
+      - name: Install build tools
+        if: steps.extest-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+          rustup toolchain install 1.90.0 --profile minimal --target i686-unknown-linux-gnu,x86_64-unknown-linux-gnu
+      - name: Compile both architectures
+        if: steps.extest-cache.outputs.cache-hit != 'true'
+        run: |
+          cd extest-source
+          cargo +1.90.0 build --locked --release --target x86_64-unknown-linux-gnu
+          cargo +1.90.0 build --locked --release --target i686-unknown-linux-gnu
+          mkdir -p ../.extest-libs
+          cp target/x86_64-unknown-linux-gnu/release/libextest.so ../.extest-libs/libextest-64.so
+          cp target/i686-unknown-linux-gnu/release/libextest.so ../.extest-libs/libextest-32.so
+          cp LICENSE ../.extest-libs/LICENSE
+          cd ../.extest-libs
+          sha256sum libextest-*.so > SHA256SUMS
+      - name: Verify Extest artifacts
+        run: |
+          cd .extest-libs
+          file libextest-*.so
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extest-libs
+          path: .extest-libs/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
   build:
+    needs: extest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -51,7 +97,9 @@ jobs:
           digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base_image")
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
           base_pinned="${base_image%:stable}@$digest"
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:latest"
+          channel=latest
+          if [[ "$GITHUB_REF_NAME" == experimental/steam-input-image ]]; then channel=steam-input-test; fi
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:$channel"
 
           version=$(skopeo inspect --no-tags "docker://$base_pinned" | \
             jq -er '.Labels["org.opencontainers.image.version"] | select(type == "string" and length > 0)')
@@ -63,6 +111,7 @@ jobs:
 
           {
             echo "IMAGE=$image"
+            echo "IMAGE_CHANNEL=$channel"
             echo "BASE_PINNED=$base_pinned"
             echo "BASE_DIGEST=$digest"
             echo "ANATASE_VERSION=$version"
@@ -97,11 +146,17 @@ jobs:
           path: .tessel-rpms
           key: ${{ steps.rpm-cache.outputs.cache-primary-key }}
 
+      - uses: actions/download-artifact@v4
+        if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
+        with:
+          name: extest-libs
+          path: .extest-libs
+
       - name: Build and push
         # Only build on hash or version changes
         if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
         run: |
-          podman build --pull=always --squash --file Containerfile --build-arg "BASE_IMAGE=$BASE_PINNED" \
+          podman build --pull=always --squash --file Containerfile --build-arg "BASE_IMAGE=$BASE_PINNED" --build-arg "IMAGE_CHANNEL=$IMAGE_CHANNEL" \
             --label "org.anatase.version=$ANATASE_VERSION" \
             --label "org.anatase.base.digest=$BASE_DIGEST" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
