@@ -1,0 +1,12 @@
+[Unit]
+Description=Tessel Steam Input profile switcher
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecCondition=/usr/bin/test -n ${WAYLAND_DISPLAY}
+ExecStart=/usr/bin/python3 /usr/libexec/anatase-tessel/steam-input-autofix.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
