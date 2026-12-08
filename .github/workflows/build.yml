@@ -1,19 +1,11 @@
 name: Build Custom Image
 
 on:
-  # Enable below to run on a schedule
-  # For example, on Monday Wednesday and Friday at 07:00 UTC
-  # Right before you brew your morning coffee
-  #
-  # Remember:
-  # - Github Actions will stop working after 60 days without repo activity
-  # - The action might not Github Actions is overloaded or be delayed
-  # - Consider the environment and resources you use when you build
-  #   the image unnecessarily.
-  #
-  # schedule:
-  #   - cron: '00 07 * * 1,3,5' # Monday, Wednesday, Friday at 07:00 UTC
-  
+  # Check the upstream stable image daily; follow Swedish daylight saving time.
+  schedule:
+    - cron: '17 4 * * *'
+      timezone: Europe/Stockholm
+
   # Enable below to run this action when you push changes
   push:
     branches: [main]
