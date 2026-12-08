@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Temporary Steam Input profile switcher for Tessel + Anatase Flatpak Steam."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import time
+
+DESKTOP = 413080
+STEAM = "org.anatase.Steam"
+PROC = Path("/proc")
+EXCLUDED = {0, 769, DESKTOP, 443510}
+
+
+def log(message):
+    print(message, flush=True)
+
+
+def app_ids(argv):
+    if b"SteamLaunch" not in argv:
+        return set()
+    return {int(m[1]) & 0xffffffff for arg in argv
+            if (m := re.fullmatch(rb"AppId=(-?[0-9]+)", arg))} - EXCLUDED
+
+
+def scan_games():
+    games = set()
+    for p in PROC.iterdir():
+        try:
+            if not p.name.isdigit() or p.stat().st_uid != os.getuid():
+                continue
+            if (p / "comm").read_text().strip() != "reaper":
+                continue
+            games.update(app_ids((p / "cmdline").read_bytes().split(b"\0")))
+        except OSError:
+            pass
+    return games
+
+
+def steam_running():
+    result = subprocess.run(["flatpak", "ps", "--columns=application"],
+                            capture_output=True, text=True, timeout=5, check=True)
+    return STEAM in result.stdout.split()
+
+
+def resolve(window, games, game_title=None):
+    if not window or not games:
+        return DESKTOP
+    cls = window.get("app_id", "")
+    title = window.get("title", "")
+    match = re.fullmatch(r"steam_app_([0-9]+)", cls, re.I)
+    if match and int(match[1]) in games:
+        return int(match[1])
+    # Some XWayland games report steam_app_0. Only use the single-game
+    # fallback for a matching game title explicitly supplied by the tester.
+    if len(games) == 1 and game_title and game_title.casefold() in title.casefold():
+        return next(iter(games))
+    return DESKTOP
+
+
+def snapshot(helper):
+    r = subprocess.run([helper, "--snapshot"], capture_output=True,
+                       text=True, timeout=5, check=True)
+    windows = {}
+    ready = False
+    for line in r.stdout.splitlines():
+        event = json.loads(line)
+        if event.get("event") == "window":
+            windows[event["id"]] = event
+        elif event.get("event") == "closed":
+            windows.pop(event["id"], None)
+        elif event.get("event") == "ready":
+            ready = True
+    if not ready:
+        raise RuntimeError("Tessel window helper did not become ready")
+    return next((w for w in windows.values() if w.get("activated")), None)
+
+
+def force(app):
+    try:
+        # Send the URI to the already-running Flatpak Steam client.
+        r = subprocess.run(["flatpak", "run", STEAM, f"steam://forceinputappid/{app}"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                           text=True, timeout=10)
+        if r.returncode:
+            log(f"Steam URI failed: {r.returncode}: {r.stderr[-300:]}")
+            return False
+        log(f"Requested Steam Input AppID {app}")
+        return True
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f"Steam URI failed: {e}")
+        return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--game-title", help="Unique game window title substring for steam_app_0 fallback")
+    parser.add_argument("--helper", help="Override Tessel window helper path")
+    args = parser.parse_args()
+    helper = args.helper or next((p for p in [
+        "/usr/lib/tessel/tessel-dock-toplevel",
+        "/usr/libexec/tessel/tessel-dock-toplevel",
+        shutil.which("tessel-dock-toplevel"),
+        "/usr/lib/tessel/tessel-shell-toplevel",
+    ] if p and os.access(p, os.X_OK)), None)
+    if not helper:
+        parser.error("Tessel window helper not found; specify --helper")
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        parser.error("Run from a terminal in the Tessel desktop session")
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    applied = candidate = last_focus = last_games = None
+    changed = attempted = 0.0
+    log(f"Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    try:
+        while True:
+            if not steam_running():
+                applied = candidate = last_focus = last_games = None
+                time.sleep(2)
+                continue
+            games = scan_games()
+            window = snapshot(helper)
+            focus = (window.get("app_id"), window.get("title")) if window else None
+            if games != last_games:
+                log(f"Running Steam AppIDs: {sorted(games)}")
+                last_games = games
+            if focus != last_focus:
+                log(f"Focus: {focus!r}")
+                last_focus = focus
+            target = resolve(window, games, args.game_title)
+            now = time.monotonic()
+            if candidate != target:
+                candidate, changed = target, now
+                log(f"Target layout: {target}")
+            if now - changed >= 0.5 and now - attempted >= 2 and (
+                target != applied or (target != DESKTOP and now - attempted >= 20)
+            ):
+                attempted = now
+                if force(target):
+                    applied = target
+            time.sleep(0.75)
+    except KeyboardInterrupt:
+        log("Stopping.")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+        log(f"Stopped: {e}")
+    finally:
+        if applied is not None:
+            try:
+                if steam_running():
+                    force(0)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+
+if __name__ == "__main__":
+    main()
