@@ -5,6 +5,7 @@ FROM ${BASE_IMAGE}
 ARG TESSEL_REF=99254df6b1519ab9acd934c1658031df7eaf57b2
 RUN dnf -y install git rpm-build rpmdevtools dnf5-plugins redhat-rpm-config \
     && dnf clean all
+COPY patches/tessel-shell-catalog-refresh.patch /usr/local/share/tessel-shell-catalog-refresh.patch
 COPY build-tessel.sh /usr/local/bin/build-tessel.sh
 RUN bash /usr/local/bin/build-tessel.sh
 
