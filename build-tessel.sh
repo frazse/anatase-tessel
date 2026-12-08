@@ -30,6 +30,13 @@ sed -i -E \
     -e 's/^Requires:[[:space:]]+ffmpeg-libs[[:space:]]*$/Requires:       (ffmpeg-libs or ffmpeg-free)/' \
     "$shell_spec"
 
+# Apply the small local switcher catalog invalidation patch to the exact
+# upstream source selected by the shell spec. Fail rather than silently
+# dropping the fix if upstream changes the affected code.
+install -m 0644 /usr/local/share/tessel-shell-catalog-refresh.patch "$topdir/SOURCES/tessel-shell-catalog-refresh.patch"
+sed -i '/^Source1:/a Patch0:         tessel-shell-catalog-refresh.patch' "$shell_spec"
+sed -i '/^%autosetup /s/$/ -p1/' "$shell_spec"
+
 # Resolve build dependencies using Anatase/Fedora repos only.
 dnf -y builddep "${specs[@]}"
 
