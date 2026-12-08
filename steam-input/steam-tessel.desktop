@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Steam (Tessel)
+Comment=Steam with Tessel controller integration
+Exec=/usr/bin/steam-tessel %U
+Icon=org.anatase.Steam
+Terminal=false
+Categories=Game;
+OnlyShowIn=Tessel;
