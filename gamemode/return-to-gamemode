@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+runtime=${XDG_RUNTIME_DIR:-}
+pid=${TESSEL_WC_PID:-}
+if [[ -z $runtime || ! $pid =~ ^[1-9][0-9]*$ || ! -d $runtime || ! -O $runtime ]]; then
+    echo "Not running inside a supported Tessel session." >&2
+    exit 1
+fi
+request_dir="$runtime/anatase-tessel-switch.$pid"
+if [[ ! -d $request_dir || ! -O $request_dir || $(cat "/proc/$pid/comm" 2>/dev/null) != tessel-wc ]]; then
+    echo "Not running inside an Anatase Tessel session; log out and select Gamemode instead." >&2
+    exit 1
+fi
+# Mark only this compositor instance; normal logout does not set this marker.
+(umask 077; : > "$request_dir/gamemode")
+if ! /usr/bin/tessel-wc --exit; then
+    rm -f -- "$request_dir/gamemode"
+    exit 1
+fi

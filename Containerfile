@@ -31,5 +31,17 @@ RUN for unit in tessel-dock tessel-shell tessel-notifications; do \
             > "/usr/lib/systemd/user/$unit.service.d/90-gtk-background-effect.conf" || exit 1; \
     done
 
+# One-way Game Mode handoff from the authenticated Tessel session.
+COPY gamemode/tessel-session-launch /usr/libexec/anatase-tessel/tessel-session-launch
+COPY gamemode/return-to-gamemode /usr/bin/return-to-gamemode
+COPY gamemode/return-to-gamemode.desktop /usr/share/applications/return-to-gamemode.desktop
+RUN chmod 0755 /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return-to-gamemode \
+    && chmod 0644 /usr/share/applications/return-to-gamemode.desktop \
+    && test -x /usr/bin/anatase-gamemode-session \
+    && grep -Fx 'Exec=/usr/lib/tessel/tessel-session-launch' /usr/share/wayland-sessions/tessel.desktop \
+    && sed -i 's|^Exec=/usr/lib/tessel/tessel-session-launch$|Exec=/usr/libexec/anatase-tessel/tessel-session-launch|' /usr/share/wayland-sessions/tessel.desktop \
+    && bash -n /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return-to-gamemode \
+    && desktop-file-validate /usr/share/applications/return-to-gamemode.desktop
+
 # Anatase template cleanup.
 RUN rm -rf /var && mkdir -p /var/tmp

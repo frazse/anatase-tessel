@@ -1,0 +1,44 @@
+#!/bin/bash
+# Keep the already-authenticated greetd session open for an explicit Game Mode
+# request. A normal logout, compositor crash or signal ends the session.
+set -u
+runtime=${XDG_RUNTIME_DIR:-}
+if [[ -z $runtime || ! -d $runtime || ! -O $runtime ]]; then
+    exec /usr/lib/tessel/tessel-session-launch "$@"
+fi
+/usr/lib/tessel/tessel-session-launch "$@" &
+pid=$!
+request_dir="$runtime/anatase-tessel-switch.$pid"
+if ! (umask 077; mkdir -- "$request_dir"); then
+    wait "$pid"
+    exit $?
+fi
+cleanup() {
+    rm -f -- "$request_dir/gamemode"
+    rmdir -- "$request_dir" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; exit 143' HUP INT TERM
+wait "$pid"
+status=$?
+if [[ $status != 0 || ! -f $request_dir/gamemode ]]; then
+    exit "$status"
+fi
+cleanup
+trap - EXIT HUP INT TERM
+
+# The compositor has exited and released its DRM resources. Stop any desktop
+# units that survived its shutdown before launching the stock Gamescope session.
+if ! timeout 30s systemctl --user stop tessel-xdg-autostart.target graphical-session.target 'tessel-*.service'; then
+    echo "Could not stop the Tessel desktop services; returning to login" >&2
+    exit 1
+fi
+systemctl --user stop xdg-desktop-portal-tessel.service xdg-desktop-portal.service flatpak-portal.service flatpak-session-helper.service || true
+# Prevent a Steam desktop instance from being reused in Gamescope.
+flatpak kill org.anatase.Steam 2>/dev/null || true
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY TESSEL_WC_PID XDG_CONFIG_DIRS
+systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY TESSEL_WC_PID XDG_CONFIG_DIRS
+dbus-update-activation-environment DISPLAY= WAYLAND_DISPLAY= XAUTHORITY= TESSEL_WC_PID= XDG_CONFIG_DIRS= || true
+# This is the native Anatase launcher. Once Steam exits, greetd starts its
+# regular greeter again. No credentials or autologin configuration are changed.
+exec /usr/bin/anatase-gamemode-session
