@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-# Make sure we run as sudo.
-# Bootc needs sudo to deploy the new image.
 if (( UID != 0 )); then
     exec sudo -- "$0" "$@"
 fi
-
 cd "$(dirname "$0")"
 image="localhost/my-anatase:latest"
-podman build --network=host --pull=always --file Containerfile --tag "$image" .
+base=i.anatase.org/base:stable
+digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base")
+bash prepare-rpms.sh "$base@$digest"
+podman build --network=host --pull=always --file Containerfile --build-arg "BASE_IMAGE=$base@$digest" --tag "$image" .
 bootc switch --transport containers-storage "$image"
 bootc update

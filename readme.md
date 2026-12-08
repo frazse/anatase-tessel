@@ -8,11 +8,11 @@ An x86_64 bootc image combining the KDE-free [Anatase stable base](https://githu
 - Rebuild Tessel's upstream Fedora RPM specs on the same base as the final image. Do not enable Nobara's Fedora 44 repositories on Fedora 45.
 - Install Tessel system-wide, including the compositor, login manager, settings, applications and portal.
 - Build tools and source files stay in the builder stage.
-- The upstream packaging snapshot is pinned by `TESSEL_REF` in the Containerfile. Each spec also pins its own source revision.
+- The upstream packaging snapshot is pinned by `TESSEL_REF` in `Containerfile.rpms`. Each spec also pins its own source revision.
 
 ## Build
 
-Enable Actions on this fork if necessary, then run **Actions → Build Custom Image → Run workflow** on main. Pushes to main also trigger a build. The first compilation may take a long time. A successful build publishes:
+Enable Actions on this fork if necessary, then run **Actions → Build Custom Image → Run workflow** on main. Pushes to main also trigger a build. The first compilation may take a long time. CI caches compiled RPMs by the immutable Anatase base digest, runner architecture, and SHA-256 of the RPM builder, packaging pin and build scripts. Changes limited to final image configuration reuse the packages; a base or builder change creates a fresh cache. A successful build publishes:
 
 ```
 ghcr.io/frazse/anatase-tessel:latest
@@ -39,7 +39,10 @@ sudo reboot
 For a local container build (not in a Space):
 
 ```bash
-sudo podman build --pull=always --squash -t localhost/anatase-tessel:latest .
+base=i.anatase.org/base:stable
+digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base")
+sudo bash prepare-rpms.sh "$base@$digest"
+sudo podman build --pull=always --squash --build-arg "BASE_IMAGE=$base@$digest" -t localhost/anatase-tessel:latest .
 ```
 
 ## Validation status

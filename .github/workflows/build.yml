@@ -54,29 +54,63 @@ jobs:
       # Remember the environment if you decide to remove this block
       - name: Fetch image versions
         run: |
-          base_image=$(grep -im1 '^[[:space:]]*FROM[[:space:]]' Containerfile | awk '{print $2}')
+          base_image=i.anatase.org/base:stable
+          digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$base_image")
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          base_pinned="$base_image@$digest"
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:latest"
 
-          version=$(skopeo inspect --no-tags "docker://$base_image" | \
+          version=$(skopeo inspect --no-tags "docker://$base_pinned" | \
             jq -er '.Labels["org.opencontainers.image.version"] | select(type == "string" and length > 0)')
 
           published_image=$(skopeo inspect --no-tags "docker://$image" || echo '{}')
           published_version=$(jq -r '.Labels["org.anatase.version"] // ""' <<< "$published_image")
+          published_digest=$(jq -r '.Labels["org.anatase.base.digest"] // ""' <<< "$published_image")
           published_commit=$(jq -r '.Labels["org.opencontainers.image.revision"] // ""' <<< "$published_image")
 
           {
             echo "IMAGE=$image"
+            echo "BASE_PINNED=$base_pinned"
+            echo "BASE_DIGEST=$digest"
             echo "ANATASE_VERSION=$version"
-            echo "VERSION_MATCH=$([[ "$version" == "$published_version" ]] && echo true || echo false)"
+            echo "VERSION_MATCH=$([[ "$version" == "$published_version" && "$digest" == "$published_digest" ]] && echo true || echo false)"
             echo "COMMIT_MATCH=$([[ "$GITHUB_SHA" == "$published_commit" ]] && echo true || echo false)"
           } >> "$GITHUB_ENV"
+
+      - name: Restore compiled Tessel RPMs
+        if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
+        id: rpm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .tessel-rpms
+          key: tessel-rpms-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-${{ hashFiles('Containerfile.rpms', 'build-tessel.sh', 'prepare-rpms.sh') }}
+
+      - name: Build Tessel RPMs on cache miss
+        if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
+        run: bash prepare-rpms.sh "$BASE_PINNED"
+
+      - name: Verify RPM cache
+        if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
+        run: |
+          cd .tessel-rpms
+          test -n "$(find . -name 'tessel-meta-*.rpm' -print -quit)"
+          sha256sum --strict -c SHA256SUMS
+          test "$(find . -maxdepth 1 -name '*.rpm' | wc -l)" -eq "$(wc -l < SHA256SUMS)"
+
+      - name: Save compiled Tessel RPMs
+        if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .tessel-rpms
+          key: ${{ steps.rpm-cache.outputs.cache-primary-key }}
 
       - name: Build and push
         # Only build on hash or version changes
         if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
         run: |
-          podman build --pull=always --squash --file Containerfile \
+          podman build --pull=always --squash --file Containerfile --build-arg "BASE_IMAGE=$BASE_PINNED" \
             --label "org.anatase.version=$ANATASE_VERSION" \
+            --label "org.anatase.base.digest=$BASE_DIGEST" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$IMAGE" .
