@@ -125,7 +125,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .tessel-rpms
-          key: tessel-rpms-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-${{ hashFiles('Containerfile.rpms', 'build-tessel.sh', 'prepare-rpms.sh') }}
+          key: tessel-rpms-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-${{ hashFiles('Containerfile.rpms', 'build-tessel.sh', 'prepare-rpms.sh', 'patches/**') }}
 
       - name: Build Tessel RPMs on cache miss
         if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
