@@ -44,11 +44,26 @@ RUN chmod 0755 /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return
     && bash -n /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return-to-gamemode \
     && desktop-file-validate /usr/share/applications/return-to-gamemode.desktop
 
+# Install the pinned Extest libraries and Tessel-only Steam Input integration.
+COPY .extest-libs/ /usr/libexec/anatase-tessel/extest/
+COPY steam-input/steam-input-autofix.py /usr/libexec/anatase-tessel/steam-input-autofix.py
+COPY steam-input/steam-tessel /usr/bin/steam-tessel
+COPY steam-input/steam-tessel.desktop /usr/share/applications/steam-tessel.desktop
+COPY steam-input/tessel-steam-input.service /usr/lib/systemd/user/tessel-steam-input.service
+COPY steam-input/tessel-steam-input.desktop /etc/xdg/autostart/tessel-steam-input.desktop
+RUN chmod 0755 /usr/bin/steam-tessel \
+    && bash -n /usr/bin/steam-tessel \
+    && python3 -m py_compile /usr/libexec/anatase-tessel/steam-input-autofix.py \
+    && rm -rf /usr/libexec/anatase-tessel/__pycache__ \
+    && desktop-file-validate /usr/share/applications/steam-tessel.desktop /etc/xdg/autostart/tessel-steam-input.desktop \
+    && (cd /usr/libexec/anatase-tessel/extest && sha256sum --strict -c SHA256SUMS)
+
 # HHD must track our registry channel, not the upstream Anatase fallback.
+ARG IMAGE_CHANNEL=latest
 RUN install -d /usr/lib/systemd/system/hhd.service.d \
     && printf '%s\n' '[Service]' \
-        'Environment="HHD_BOOTC_BRANCHES=latest:Latest"' \
-        'Environment="HHD_BOOTC_FALLBACK_IMG=ghcr.io/frazse/anatase-tessel:latest"' \
+        "Environment=\"HHD_BOOTC_BRANCHES=${IMAGE_CHANNEL}:Latest\"" \
+        "Environment=\"HHD_BOOTC_FALLBACK_IMG=ghcr.io/frazse/anatase-tessel:${IMAGE_CHANNEL}\"" \
         > /usr/lib/systemd/system/hhd.service.d/99-anatase-tessel-updates.conf
 
 # Anatase template cleanup.
