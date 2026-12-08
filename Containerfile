@@ -62,6 +62,14 @@ RUN chmod 0755 /usr/bin/steam-tessel \
     && rm -rf /tmp/tessel-desktop-validation \
     && (cd /usr/libexec/anatase-tessel/extest && sha256sum --strict -c SHA256SUMS)
 
+# Resolve game and AppImage identities on demand; the shell monitors catalog changes.
+COPY steam-input/application-metadata.py /usr/libexec/anatase-tessel/application-metadata.py
+COPY steam-input/tessel-application-metadata.service /usr/lib/systemd/user/tessel-application-metadata.service
+RUN python3 -m py_compile /usr/libexec/anatase-tessel/application-metadata.py \
+    && rm -rf /usr/libexec/anatase-tessel/__pycache__ \
+    && python3 -c 'from gi.repository import Gio, GdkPixbuf' \
+    && sed -i 's|^Exec=/usr/bin/systemctl --user start --no-block tessel-steam-input.service$|Exec=/usr/bin/systemctl --user start --no-block tessel-steam-input.service tessel-application-metadata.service|' /etc/xdg/autostart/tessel-steam-input.desktop
+
 # HHD must track our registry channel, not the upstream Anatase fallback.
 ARG IMAGE_CHANNEL=latest
 RUN install -d /usr/lib/systemd/system/hhd.service.d \
