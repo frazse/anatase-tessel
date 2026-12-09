@@ -127,6 +127,30 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(meta.steam_icon(3175475130, root, root), str(p))
             self.assertEqual(meta.steam_icon(1942280, root, None), "steam_icon_1942280")
 
+    def test_umu_no_match(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(meta, "PROC", Path(d)):
+            self.assertIsNone(meta.standalone_umu_identity("wow.exe", "WoW"))
+            self.assertIsNone(meta.standalone_umu_identity("firefox", "Firefox"))
+
+    def test_umu_metadata_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            p = root/"123"
+            p.mkdir()
+            game = root/"game"
+            game.mkdir()
+            exe = game/"Test_Game.exe"
+            exe.write_bytes(b"not a PE")
+            (p/"cwd").symlink_to(game)
+            (p/"comm").write_text("Test_Game.exe")
+            (p/"cmdline").write_bytes(b"Test_Game.exe\0")
+            (p/"environ").write_bytes(b"GAMEID=umu-default\0")
+            with patch.object(meta, "PROC", root), patch.object(meta, "ICONS", root/"icons"):
+                self.assertEqual(meta.standalone_umu_identity("Test_Game.exe", "private title"),
+                                 ("Test Game", "application-x-executable", "/usr/bin/false"))
+                (p/"environ").write_bytes(b"SteamAppId=123\0")
+                self.assertIsNone(meta.standalone_umu_identity("Test_Game.exe", "private title"))
+
     def test_non_pe_rejected(self):
         with self.assertRaises(ValueError):
             meta.extract(b"not an executable")

@@ -403,24 +403,98 @@ def steam_command(app,config):
     gameid=(app << 32) | 0x02000000 if config else app
     return f"flatpak run org.anatase.Steam steam://rungameid/{gameid}"
 
+def standalone_umu_identity(cls, title):
+    """Only identify an unambiguous Wine executable with UMU-specific markers.
+    Do not reconstruct a launch command from another process's environment.
+    """
+    if not cls.casefold().endswith(".exe") or not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", cls):
+        return None
+    matches = set()
+    for p in PROC.iterdir():
+        try:
+            if not p.name.isdigit() or p.stat().st_uid != os.getuid():
+                continue
+            if cls.casefold() not in executable_names(p):
+                continue
+            env = dict(x.split(b"=", 1) for x in (p/"environ").read_bytes().split(b"\0") if b"=" in x)
+            # UMU also sets Steam compatibility variables. Require explicit
+            # UMU identity and no genuine Steam reaper ancestry.
+            if not (env.get(b"UMU_ID") or env.get(b"GAMEID", b"").startswith(b"umu-")):
+                continue
+            candidates = []
+            argv = os.fsdecode((p/"cmdline").read_bytes().split(b"\0", 1)[0])
+            if argv[:3].casefold() == "z:\\":
+                candidates.append(Path("/" + argv[3:].replace("\\", "/")))
+            candidates.extend(q for q in (p/"cwd").iterdir() if q.name.casefold() == cls.casefold())
+            for q in candidates:
+                if q.is_file() and q.name.casefold() == cls.casefold():
+                    matches.add(q.resolve())
+        except (OSError, ValueError):
+            continue
+    if len(matches) != 1:
+        return None
+    exe = next(iter(matches))
+    # Window titles can contain transient or private information; use the
+    # executable stem rather than persist a window title as a desktop name.
+    name = exe.stem.replace("_", " ").strip()
+    if not name or exe.stat().st_size > 512*1024*1024:
+        return None
+    icon = "application-x-executable"
+    try:
+        import hashlib
+        key = hashlib.sha256(os.fsencode(exe)).hexdigest()[:16]
+        target = ICONS/f"umu-{key}.png"
+        if target.is_file():
+            icon = str(target)
+        else:
+            with tempfile.NamedTemporaryFile(suffix=".ico") as f:
+                f.write(extract(exe.read_bytes())); f.flush()
+                icon = png(f.name, target)
+    except Exception:
+        pass
+    # Metadata only: avoid launching a game with the wrong prefix or Proton.
+    return name, icon, "/usr/bin/false"
+
 def main():
     parser=argparse.ArgumentParser(description="Generate missing desktop metadata")
     parser.add_argument("--watch",action="store_true")
     parser.add_argument("--refresh-shell",action="store_true",help="Restart Tessel Shell once after adding entries (temporary workaround)")
     parser.add_argument("--helper",default="/usr/lib/tessel/tessel-dock-toplevel")
     args=parser.parse_args()
+    games = {}
+    next_metadata = 0.0
+    retry_after = {}
     while True:
-        games=metadata(); existing=installed_classes(); running=scan_games()
+        now = time.monotonic()
+        if now >= next_metadata:
+            games = metadata()
+            next_metadata = now + 60
+        existing = installed_classes()
+        running = None
         original=set(existing)
         for app,(name,root,config) in games.items():
             if re.match(r"^(Proton(?:\s|$)|Steam Linux Runtime(?:\s|$)|Steamworks Common Redistributables$)",name,re.I): continue
             entry(f"steam_app_{app}",name,steam_icon(app,root,config),
                   steam_command(app,config),existing)
-        _,windows=snapshot(args.helper)
+        try:
+            _,windows=snapshot(args.helper)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+            if not args.watch:
+                raise
+            log(f"Window helper temporarily unavailable: {e}")
+            time.sleep(10)
+            continue
+        live_classes = {w.get("app_id", "") for w in windows}
+        retry_after = {k:v for k,v in retry_after.items() if k in live_classes}
         for w in windows:
             cls=w.get("app_id","")
             if not cls or cls.casefold() in existing: continue
             if not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}",cls): continue
+            if now < retry_after.get(cls, 0):
+                continue
+            retry_after[cls] = now + 60
+            if running is None:
+                running = scan_games()
             app=process_class_app(cls,running) if running else None
             if app in games and cls.casefold().endswith(".exe"):
                 name,root,config=games[app]
@@ -428,6 +502,11 @@ def main():
                 entry(cls,name,icon,steam_command(app,config),existing)
             else:
                 info=appimage_metadata(cls)
+                if not info and app is None:
+                    try:
+                        info = standalone_umu_identity(cls, w.get("title", ""))
+                    except OSError:
+                        info = None
                 if info: entry(cls,*info,existing)
         if args.refresh_shell and existing != original:
             log("Refreshing Tessel Shell once after metadata changes")

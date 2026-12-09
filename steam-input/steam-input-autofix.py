@@ -223,7 +223,10 @@ def main():
                 time.sleep(2)
                 continue
             games = scan_games()
-            window, windows = snapshot(helper)
+            if not games:
+                window, windows = None, []
+            else:
+                window, windows = snapshot(helper)
             states = sorted((str(w.get("app_id")), str(w.get("title")), bool(w.get("activated")), bool(w.get("minimized"))) for w in windows)
             if args.verbose and states != last_states:
                 log(f"Windows (class, title, active, minimized): {states!r}")

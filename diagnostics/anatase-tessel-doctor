@@ -34,6 +34,40 @@ probe flatpak run --command=sh org.anatase.Steam -c 'test -w /dev/uinput && echo
 if [[ -d /usr/libexec/anatase-tessel/extest ]]; then
     (cd /usr/libexec/anatase-tessel/extest && probe sha256sum --strict -c SHA256SUMS)
 fi
+section 'Controller device routing (no input events captured)'
+probe python3 -c '
+from pathlib import Path
+import os
+devices = {}
+for p in sorted(Path("/sys/class/input").glob("event*")):
+    try:
+        node = "/dev/input/" + p.name
+        props = Path("/run/udev/data/c" + (p/"dev").read_text().strip()).read_text()
+        if "E:ID_INPUT_JOYSTICK=1" not in props.splitlines():
+            continue
+        name = (p/"device/name").read_text().strip()
+        devices[node] = name
+        print(node, name, "readable=" + str(os.access(node, os.R_OK)))
+    except OSError:
+        continue
+for p in Path("/proc").iterdir():
+    try:
+        if not p.name.isdigit() or p.stat().st_uid != os.getuid():
+            continue
+        opened = set()
+        for fd in (p/"fd").iterdir():
+            try:
+                target = os.readlink(fd)
+                if target in devices:
+                    opened.add(target)
+            except OSError:
+                pass
+        if opened:
+            print("PID", p.name, (p/"comm").read_text().strip(), "opens", ", ".join(sorted(opened)))
+    except OSError:
+        continue
+print("Only visible same-user file descriptors are reported; absence is not proof of isolation.")
+'
 section 'Portal interfaces'
 probe busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.RemoteDesktop
 section 'Graphics tools'
