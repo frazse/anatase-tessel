@@ -47,6 +47,58 @@ def steam_running():
     return STEAM in result.stdout.split()
 
 
+def steam_instance():
+    r = subprocess.run(["flatpak", "ps", "--columns=instance,application"],
+                       capture_output=True, text=True, timeout=5, check=True)
+    return next((row.split()[0] for row in r.stdout.splitlines()
+                 if len(row.split()) == 2 and row.split()[1] == STEAM), None)
+
+
+class ActivationLog:
+    """Track queued activations, not a guarantee of actual hardware layout."""
+    def __init__(self):
+        self.path = Path.home()/".local/share/Steam/logs/controller.txt"
+        self.key = None
+        self.offset = 0
+        self.pending = b""
+        self.profiles = {}
+
+    def reset(self):
+        self.key = None
+        self.offset = 0
+        self.pending = b""
+        self.profiles.clear()
+        try:
+            s = self.path.stat()
+            self.key = (s.st_dev, s.st_ino)
+            self.offset = s.st_size
+        except OSError:
+            pass
+
+    def poll(self):
+        try:
+            with self.path.open("rb") as f:
+                s = os.fstat(f.fileno())
+                key = (s.st_dev, s.st_ino)
+                if key != self.key or s.st_size < self.offset:
+                    self.key, self.offset, self.pending = key, 0, b""
+                    self.profiles.clear()
+                f.seek(self.offset)
+                data = self.pending + f.read(262144)
+                self.offset = f.tell()
+            lines = data.split(b"\n")
+            self.pending = lines.pop()
+            for line in lines:
+                m = re.search(rb"Queueing activation for controller: (\d+) app: (\d+)", line)
+                if m:
+                    self.profiles[int(m[1])] = int(m[2])
+        except OSError:
+            pass
+
+    def matches(self, target):
+        return bool(self.profiles) and all(v == target for v in self.profiles.values())
+
+
 def process_app(pid, games):
     """Resolve a host process through Steam's launch environment or ancestry."""
     visited = set()
@@ -160,10 +212,13 @@ def snapshot(helper):
     return (active[0] if len(active) == 1 else None), list(windows.values())
 
 
-def force(app):
+def force(app, instance=None):
     try:
         # Send the URI to the already-running Flatpak Steam client.
-        r = subprocess.run(["flatpak", "run", STEAM, f"steam://forceinputappid/{app}"],
+        # Enter the existing sandbox instead of starting another Flatpak instance.
+        # The Steam CLI forwards the URI to its running client.
+        cmd = ["flatpak", "enter", instance, "steam", f"steam://forceinputappid/{app}"] if instance else ["flatpak", "run", STEAM, f"steam://forceinputappid/{app}"]
+        r = subprocess.run(cmd,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                            text=True, timeout=10)
         if r.returncode:
@@ -214,14 +269,26 @@ def main():
         parser.error("Run from a terminal in the Tessel desktop session")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     applied = candidate = last_focus = last_games = last_states = None
+    instance = None
+    ready_at = 0.0
+    activation = ActivationLog()
     changed = attempted = 0.0
-    log(f"AutoFix v6: Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v7: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
-            if not steam_running():
+            current = steam_instance()
+            if current != instance:
+                instance = current
                 applied = candidate = last_focus = last_games = None
+                activation.reset()
+                ready_at = time.monotonic() + 30
+                attempted = 0.0
+                if instance:
+                    log("Steam instance changed; allowing 30 seconds for initialization")
+            if not instance or time.monotonic() < ready_at:
                 time.sleep(2)
                 continue
+            activation.poll()
             games = scan_games()
             if not games:
                 window, windows = None, []
@@ -244,12 +311,18 @@ def main():
             if candidate != target:
                 candidate, changed = target, now
                 log(f"Target layout: {target}")
-            if now - changed >= 0.5 and now - attempted >= 2 and (
-                target != applied or (target != DESKTOP and now - attempted >= 20)
+            if activation.matches(target):
+                applied = target
+            elif (games or applied not in (None, DESKTOP)) and now - changed >= 1.5 and now - attempted >= 5 and (
+                target != applied or now - attempted >= 20
             ):
                 attempted = now
-                if force(target):
+                if steam_instance() == instance and force(target, instance):
+                    # Request accepted by CLI; queued activation is observed separately.
                     applied = target
+            # Do not keep forcing desktop layout when no game is running.
+            if not games:
+                applied = DESKTOP
             time.sleep(0.75)
     except KeyboardInterrupt:
         log("Stopping.")
@@ -257,12 +330,8 @@ def main():
         log(f"Stopped: {e}")
         raise SystemExit(1)
     finally:
-        if applied is not None:
-            try:
-                if steam_running():
-                    force(0)
-            except (OSError, subprocess.SubprocessError):
-                pass
+        # No URI on session teardown: never revive a stopping Steam client.
+        pass
 
 
 if __name__ == "__main__":

@@ -14,11 +14,15 @@ umask 077
 mkdir -p "$base"
 for path in lib64 lib/x86_64-linux-gnu; do
     mkdir -p "$base/$path"
-    install -m 0644 /usr/libexec/anatase-tessel/extest/libextest-64.so "$base/$path/libextest.so"
+    if ! cmp -s "/usr/libexec/anatase-tessel/extest/libextest-64.so" "$base/$path/libextest.so"; then
+        install -m 0644 "/usr/libexec/anatase-tessel/extest/libextest-64.so" "$base/$path/libextest.so"
+    fi
 done
 for path in lib lib32 lib/i386-linux-gnu lib/i686-linux-gnu; do
     mkdir -p "$base/$path"
-    install -m 0644 /usr/libexec/anatase-tessel/extest/libextest-32.so "$base/$path/libextest.so"
+    if ! cmp -s "/usr/libexec/anatase-tessel/extest/libextest-32.so" "$base/$path/libextest.so"; then
+        install -m 0644 "/usr/libexec/anatase-tessel/extest/libextest-32.so" "$base/$path/libextest.so"
+    fi
 done
 # glibc expands the literal $LIB to the current process's library directory.
 preload="$base/\$LIB/libextest.so"

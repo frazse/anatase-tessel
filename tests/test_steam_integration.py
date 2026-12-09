@@ -81,6 +81,25 @@ class FocusTests(unittest.TestCase):
         with patch.object(auto.subprocess, "run", side_effect=subprocess.TimeoutExpired("flatpak", 10)):
             self.assertFalse(auto.force(1942280))
 
+class ActivationTests(unittest.TestCase):
+    def test_activation_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            tracker = auto.ActivationLog()
+            tracker.path = Path(d)/"controller.txt"
+            tracker.path.write_text("Queueing activation for controller: 1 app: 413080\n")
+            tracker.reset()
+            self.assertFalse(tracker.matches(413080))
+            with tracker.path.open("a") as f:
+                f.write("Queueing activation for controller: 1 app: 1942280\n")
+            tracker.poll()
+            self.assertTrue(tracker.matches(1942280))
+            self.assertFalse(tracker.matches(413080))
+
+    def test_existing_sandbox_uri(self):
+        with patch.object(auto.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            self.assertTrue(auto.force(1942280, "12345"))
+            self.assertEqual(run.call_args.args[0], ["flatpak", "enter", "12345", "steam", "steam://forceinputappid/1942280"])
+
 class MetadataTests(unittest.TestCase):
     def test_binary_shortcut(self):
         data = (b"\x00shortcuts\0\x000\0\x02appid\0" + struct.pack("<I", 3175475130)
