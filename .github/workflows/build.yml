@@ -28,6 +28,70 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  upstream-check:
+    if: github.ref_name == 'experimental/steam-input-image'
+    runs-on: ubuntu-latest
+    outputs:
+      candidate: ${{ steps.check.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compare upstream packaging and check local shell patch
+        id: check
+        run: |
+          set -euo pipefail
+          pinned=$(sed -n 's/^ARG TESSEL_REF=//p' Containerfile.rpms)
+          git init /tmp/tessel-upstream
+          git -C /tmp/tessel-upstream remote add origin https://github.com/GloriousEggroll/tessel-desktop.git
+          git -C /tmp/tessel-upstream fetch --depth=1 origin HEAD
+          candidate=$(git -C /tmp/tessel-upstream rev-parse FETCH_HEAD)
+          [[ $pinned =~ ^[0-9a-f]{40}$ && $candidate =~ ^[0-9a-f]{40}$ ]]
+          echo "Pinned: $pinned; upstream: $candidate" >> "$GITHUB_STEP_SUMMARY"
+          if [[ $candidate == "$pinned" ]]; then
+            echo "Already current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -C /tmp/tessel-upstream fetch --depth=1 origin "$pinned"
+          git -C /tmp/tessel-upstream diff --stat "$pinned" "$candidate" -- distribution/fedora >> "$GITHUB_STEP_SUMMARY"
+          shellref=$(git -C /tmp/tessel-upstream show "$candidate:distribution/fedora/tessel-shell/tessel-shell.spec" | sed -nE 's/^%[{]![?]commit:%global commit ([0-9a-f]{40})[}]$/\1/p')
+          [[ $shellref =~ ^[0-9a-f]{40}$ ]]
+          git -C /tmp/tessel-upstream fetch --depth=1 origin "$shellref"
+          git -C /tmp/tessel-upstream checkout --detach "$shellref"
+          git -C /tmp/tessel-upstream apply --check "$GITHUB_WORKSPACE/patches/tessel-shell-catalog-refresh.patch"
+          echo "Shell patch applies to $shellref." >> "$GITHUB_STEP_SUMMARY"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+  upstream-candidate:
+    needs: [upstream-check, regression-tests, extest]
+    if: needs.upstream-check.outputs.candidate != ''
+    runs-on: ubuntu-latest
+    env:
+      TESSEL_REF_OVERRIDE: ${{ needs.upstream-check.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Free runner disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+      - name: Resolve base
+        run: |
+          digest=$(skopeo inspect --no-tags --format '{{.Digest}}' docker://i.anatase.org/base:stable)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "BASE_PINNED=i.anatase.org/base@$digest" >> "$GITHUB_ENV"
+          echo "BASE_DIGEST=$digest" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .tessel-component-cache
+          key: tessel-components-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-candidate-${{ env.TESSEL_REF_OVERRIDE }}
+          restore-keys: |
+            tessel-components-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-
+      - name: Build candidate RPMs
+        run: bash prepare-rpms.sh "$BASE_PINNED"
+      - uses: actions/download-artifact@v4
+        with:
+          name: extest-libs
+          path: .extest-libs
+      - name: Build unpublished candidate
+        run: |
+          podman build --pull=always --squash --file Containerfile --build-arg "BASE_IMAGE=$BASE_PINNED" --build-arg IMAGE_CHANNEL=steam-input-test --tag localhost/tessel-candidate .
+          podman run --rm --entrypoint /bin/bash localhost/tessel-candidate -euc 'rpm -q tessel-meta tessel-wc tessel-shell; umu-run --version; anatase-tessel-doctor --help; test -x /usr/bin/steam-tessel'
+          echo "Candidate $TESSEL_REF_OVERRIDE built locally; no registry tag was changed." >> "$GITHUB_STEP_SUMMARY"
   regression-tests:
     runs-on: ubuntu-latest
     steps:
