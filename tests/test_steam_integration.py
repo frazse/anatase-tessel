@@ -18,6 +18,26 @@ def load(name, filename):
 
 auto = load("autofix", "steam-input-autofix.py")
 meta = load("metadata", "application-metadata.py")
+launcher = load("launcher", "steam-launcher-integration.py")
+
+class LauncherTests(unittest.TestCase):
+    def test_stock_exec(self):
+        data = "[Desktop Entry]\nExec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=steam --file-forwarding org.anatase.Steam @@u %U @@\n"
+        self.assertIn("Exec=/usr/bin/steam-tessel %U\n", launcher.rewrite(data))
+        self.assertIsNone(launcher.rewrite("Exec=flatpak run --env=FOO=bar org.anatase.Steam\n"))
+
+    def test_autostart_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/"steam.desktop"
+            before = "[Desktop Entry]\nExec=flatpak run org.anatase.Steam -silent\nHidden=true\n"
+            p.write_text(before)
+            launcher.migrate(p)
+            self.assertIn("Exec=/usr/bin/steam-tessel -silent",p.read_text())
+            self.assertIn("Hidden=true",p.read_text())
+            self.assertEqual(p.with_suffix(".desktop.anatase-original").read_text(),before)
+            launcher.migrate(p)
+            self.assertEqual(p.with_suffix(".desktop.anatase-original").read_text(),before)
+
 
 class FocusTests(unittest.TestCase):
     def test_signed_shortcut_and_exclusions(self):

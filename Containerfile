@@ -48,6 +48,7 @@ RUN chmod 0755 /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return
 COPY .extest-libs/ /usr/libexec/anatase-tessel/extest/
 COPY steam-input/steam-input-autofix.py /usr/libexec/anatase-tessel/steam-input-autofix.py
 COPY steam-input/steam-tessel /usr/bin/steam-tessel
+COPY steam-input/steam-launcher-integration.py /usr/libexec/anatase-tessel/steam-launcher-integration.py
 COPY steam-input/steam-tessel.desktop /usr/share/applications/steam-tessel.desktop
 COPY steam-input/tessel-steam-input.service /usr/lib/systemd/user/tessel-steam-input.service
 COPY steam-input/tessel-steam-input.desktop /etc/xdg/autostart/tessel-steam-input.desktop
