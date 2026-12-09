@@ -28,6 +28,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  regression-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run headless Steam integration tests
+        run: python3 -m unittest discover -s tests -v
   extest:
     runs-on: ubuntu-22.04
     steps:
@@ -74,7 +80,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   build:
-    needs: extest
+    needs: [extest, regression-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
