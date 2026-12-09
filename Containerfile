@@ -85,5 +85,26 @@ RUN install -d /usr/lib/systemd/user/anatase-gamemode.service.d \
         'UnsetEnvironment=DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY TESSEL_WC_PID' \
         > /usr/lib/systemd/user/anatase-gamemode.service.d/90-tessel-display-cleanup.conf
 
+# Native UMU for standalone Proton games. Prefer the configured RPM repos;
+# otherwise use the official, checksum-pinned Python zipapp (not an fc44 RPM).
+RUN if ! command -v umu-run >/dev/null 2>&1; then \
+        if dnf -y install umu-launcher; then \
+            echo "Installed UMU from configured repositories"; \
+        else \
+            dnf -y install python3 curl tar bubblewrap xorg-x11-server-Xwayland \
+                vulkan-loader vulkan-loader.i686 mesa-vulkan-drivers mesa-vulkan-drivers.i686 \
+                glibc.i686 libgcc.i686 libstdc++.i686 libxcrypt-compat libxcrypt-compat.i686 && \
+            mkdir -p /tmp/umu-release /usr/share/licenses/umu-launcher && \
+            curl --fail --location --retry 3 -o /tmp/umu-release/umu.tar https://github.com/Open-Wine-Components/umu-launcher/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar && \
+            echo 'eb590691841f7fad3fc3ad8fd5db4ccb87849fe7948e62b28ece7a4ee48cc851  /tmp/umu-release/umu.tar' | sha256sum --strict -c - && \
+            tar -xf /tmp/umu-release/umu.tar -C /tmp/umu-release --strip-components=1 && \
+            install -Dm755 /tmp/umu-release/umu-run /usr/bin/umu-run && \
+            curl --fail --location --retry 3 -o /tmp/umu-release/LICENSE https://raw.githubusercontent.com/Open-Wine-Components/umu-launcher/cf3d1b107147480c447ffbfb3f789dc74335074c/LICENSE && \
+            echo '3972dc9744f6499f0b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  /tmp/umu-release/LICENSE' | sha256sum --strict -c - && \
+            install -m644 /tmp/umu-release/LICENSE /usr/share/licenses/umu-launcher/LICENSE && \
+            rm -rf /tmp/umu-release || exit 1; \
+        fi; \
+    fi && umu-run --version && dnf clean all
+
 # Anatase template cleanup.
 RUN rm -rf /var && mkdir -p /var/tmp
