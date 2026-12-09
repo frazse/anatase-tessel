@@ -162,4 +162,22 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$IMAGE" .
+          # Do not publish an image until its installed components pass smoke checks.
+          podman run --rm --entrypoint /bin/bash "$IMAGE" -euc '
+            rpm -q tessel-meta tessel-wc xdg-desktop-portal-tessel
+            command -v umu-run
+            umu-run --version
+            test -x /usr/bin/steam-tessel
+            test -x /usr/bin/return-to-gamemode
+            test -x /usr/lib/tessel/tessel-dock-toplevel
+            bash -n /usr/bin/steam-tessel /usr/bin/return-to-gamemode /usr/libexec/anatase-tessel/tessel-session-launch
+            python3 -c "from gi.repository import Gio, GdkPixbuf"
+            python3 -c "import ast,pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in (\"/usr/libexec/anatase-tessel/steam-input-autofix.py\",\"/usr/libexec/anatase-tessel/application-metadata.py\")]"
+            test -s /usr/lib/systemd/user/tessel-steam-input.service
+            test -s /usr/lib/systemd/user/tessel-application-metadata.service
+            test -s /usr/lib/systemd/user/anatase-gamemode.service.d/90-tessel-display-cleanup.conf
+            grep -q tessel-application-metadata.service /etc/xdg/autostart/tessel-steam-input.desktop
+            cd /usr/libexec/anatase-tessel/extest
+            sha256sum --strict -c SHA256SUMS
+          '
           podman push "$IMAGE"
