@@ -106,5 +106,11 @@ RUN if ! command -v umu-run >/dev/null 2>&1; then \
         fi; \
     fi && umu-run --version && dnf clean all
 
+# Read-only diagnostic utility for investigating the installed session.
+COPY diagnostics/anatase-tessel-doctor /usr/bin/anatase-tessel-doctor
+RUN chmod 0755 /usr/bin/anatase-tessel-doctor \
+    && bash -n /usr/bin/anatase-tessel-doctor \
+    && anatase-tessel-doctor --help
+
 # Anatase template cleanup.
 RUN rm -rf /var && mkdir -p /var/tmp
