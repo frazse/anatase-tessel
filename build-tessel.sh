@@ -77,10 +77,29 @@ ensure_sources() {
 }
 
 # Download each spec's pinned sources. Never install Nobara RPMs.
+# Cache individual spec output only within an identical base, installed build
+# dependency set and local build implementation. Specs with additional source
+# files are keyed by their complete packaging directory.
+cache=/component-cache
+mkdir -p "$cache"
+envkey=$( { rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; sha256sum /usr/local/bin/build-tessel.sh /usr/local/share/tessel-shell-catalog-refresh.patch; printf '%s\n' "${BASE_CACHE_KEY:?}"; } | sha256sum | cut -d' ' -f1)
 for spec in "${specs[@]}"; do
+    key=$( { printf '%s\n' "$envkey"; (cd "$(dirname "$spec")"; find . -type f -print0 | sort -z | xargs -0 sha256sum); } | sha256sum | cut -d' ' -f1)
+    slot="$cache/$key"
+    if [[ -s "$slot/SHA256SUMS" ]] && (cd "$slot"; sha256sum --strict -c SHA256SUMS && test "$(find . -maxdepth 1 -name '*.rpm' | wc -l)" -eq "$(wc -l < SHA256SUMS)"); then
+        echo "=== Cached $spec ==="
+        cp "$slot/"*.rpm /out/
+        continue
+    fi
     echo "=== Building $spec ==="
     ensure_sources "$spec"
+    find "$topdir/RPMS" -name '*.rpm' -delete
     rpmbuild -bb --define "_topdir $topdir" --define "tessel_cargo_target_dir $work/target" "$spec"
+    tmp=$(mktemp -d "$cache/.tmp.XXXXXX")
+    find "$topdir/RPMS" -name '*.rpm' -exec cp -t "$tmp" {} +
+    (cd "$tmp"; sha256sum -- *.rpm > SHA256SUMS)
+    rm -rf "$slot"
+    mv "$tmp" "$slot"
+    cp "$slot/"*.rpm /out/
 done
-find "$topdir/RPMS" -name '*.rpm' -exec cp -t /out {} +
 test -n "$(find /out -name 'tessel-meta-*.rpm' -print -quit)"

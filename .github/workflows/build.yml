@@ -133,9 +133,25 @@ jobs:
           path: .tessel-rpms
           key: tessel-rpms-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-${{ hashFiles('Containerfile.rpms', 'build-tessel.sh', 'prepare-rpms.sh', 'patches/**') }}
 
+      - name: Restore component RPM cache
+        if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .tessel-component-cache
+          key: tessel-components-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-${{ github.sha }}
+          restore-keys: |
+            tessel-components-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-
+
       - name: Build Tessel RPMs on cache miss
         if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
         run: bash prepare-rpms.sh "$BASE_PINNED"
+
+      - name: Save component RPM cache
+        if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .tessel-component-cache
+          key: tessel-components-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-${{ github.sha }}
 
       - name: Verify RPM cache
         if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
