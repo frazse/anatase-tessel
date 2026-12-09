@@ -48,10 +48,48 @@ def steam_running():
 
 
 def steam_instance():
-    r = subprocess.run(["flatpak", "ps", "--columns=instance,application"],
-                       capture_output=True, text=True, timeout=5, check=True)
-    return next((row.split()[0] for row in r.stdout.splitlines()
-                 if len(row.split()) == 2 and row.split()[1] == STEAM), None)
+    """Track a stable Steam client process, not transient Flatpak helpers.
+
+    Prefer the tested Extest-bearing client. Without Extest, only accept
+    Steam processes whose sandbox identifies itself as Anatase Steam.
+    """
+    clients = []
+    for p in PROC.iterdir():
+        try:
+            if not p.name.isdigit() or p.stat().st_uid != os.getuid():
+                continue
+            if (p / "comm").read_text().strip() != "steam":
+                continue
+            stat = (p / "stat").read_text().rsplit(")", 1)[1].split()
+            if stat[0] in ("Z", "X"):
+                continue
+            identity = (int(stat[19]), int(p.name))
+            try:
+                extest = b"libextest.so" in (p / "maps").read_bytes()
+            except OSError:
+                extest = False
+            if extest:
+                clients.append((0, identity))
+                continue
+            try:
+                import configparser
+                cfg = configparser.ConfigParser(interpolation=None)
+                cfg.read(p / "root/.flatpak-info")
+                if cfg.get("Application", "name", fallback="") == STEAM:
+                    clients.append((1, identity))
+            except (OSError, configparser.Error):
+                pass
+        except (OSError, ValueError, IndexError):
+            continue
+    return min(clients)[1] if clients else None
+
+
+def should_request(target, applied, games, now, changed, attempted):
+    """The physically tested v7.2 policy; log observations never gate it."""
+    return bool(games or applied not in (None, DESKTOP)) and now - changed >= 0.5 and (
+        (target != applied and now - attempted >= 1)
+        or (target != DESKTOP and now - attempted >= 20)
+    )
 
 
 class ActivationLog:
@@ -89,9 +127,12 @@ class ActivationLog:
             lines = data.split(b"\n")
             self.pending = lines.pop()
             for line in lines:
-                m = re.search(rb"Queueing activation for controller: (\d+) app: (\d+)", line)
+                m = re.search(rb"Queueing activation for controller: (\d+) app: (-?\d+)", line)
                 if m:
-                    self.profiles[int(m[1])] = int(m[2])
+                    controller, app = int(m[1]), int(m[2]) & 0xffffffff
+                    if self.profiles.get(controller) != app:
+                        log(f"Observed queued activation: controller {controller}, AppID {app}")
+                    self.profiles[controller] = app
         except OSError:
             pass
 
@@ -212,12 +253,11 @@ def snapshot(helper):
     return (active[0] if len(active) == 1 else None), list(windows.values())
 
 
-def force(app, instance=None):
+def force(app):
     try:
-        # Send the URI to the already-running Flatpak Steam client.
-        # Enter the existing sandbox instead of starting another Flatpak instance.
-        # The Steam CLI forwards the URI to its running client.
-        cmd = ["flatpak", "enter", instance, "steam", f"steam://forceinputappid/{app}"] if instance else ["flatpak", "run", STEAM, f"steam://forceinputappid/{app}"]
+        # Physically verified URI delivery. Caller checks the Steam client
+        # immediately before invoking this; a shutdown race remains possible.
+        cmd = ["flatpak", "run", STEAM, f"steam://forceinputappid/{app}"]
         r = subprocess.run(cmd,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                            text=True, timeout=10)
@@ -273,7 +313,7 @@ def main():
     ready_at = 0.0
     activation = ActivationLog()
     changed = attempted = 0.0
-    log(f"AutoFix v7: Watching Tessel focus via {helper}; Ctrl+C to stop.")
+    log(f"AutoFix v7.2: Watching Tessel focus via {helper}; Ctrl+C to stop.")
     try:
         while True:
             current = steam_instance()
@@ -311,16 +351,10 @@ def main():
             if candidate != target:
                 candidate, changed = target, now
                 log(f"Target layout: {target}")
-            if activation.matches(target):
-                applied = target
-            elif (games or applied not in (None, DESKTOP)) and now - changed >= 1.5 and now - attempted >= 5 and (
-                target != applied or now - attempted >= 20
-            ):
+            if should_request(target, applied, games, now, changed, attempted):
                 attempted = now
-                if steam_instance() == instance and force(target, instance):
-                    # Request accepted by CLI; queued activation is observed separately.
+                if steam_instance() == instance and force(target):
                     applied = target
-            # Keep the last requested game until desktop restoration is attempted.
             time.sleep(0.75)
     except KeyboardInterrupt:
         log("Stopping.")

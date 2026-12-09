@@ -320,6 +320,8 @@ def metadata():
 
 def image_size(path):
     try:
+        import gi
+        gi.require_version('GdkPixbuf', '2.0')
         from gi.repository import GdkPixbuf
         _, w, h = GdkPixbuf.Pixbuf.get_file_info(str(path))
         return w, h
@@ -445,6 +447,8 @@ def entry(cls,name,icon,command,existing):
     except FileExistsError: pass
 
 def png(source,target):
+    import gi
+    gi.require_version('GdkPixbuf', '2.0')
     from gi.repository import GdkPixbuf
     ICONS.mkdir(parents=True,exist_ok=True)
     GdkPixbuf.Pixbuf.new_from_file_at_scale(str(source),256,256,True).savev(str(target),"png",[],[])

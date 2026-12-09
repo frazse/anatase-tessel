@@ -115,10 +115,52 @@ class ActivationTests(unittest.TestCase):
             self.assertTrue(tracker.matches(1942280))
             self.assertFalse(tracker.matches(413080))
 
-    def test_existing_sandbox_uri(self):
-        with patch.object(auto.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
-            self.assertTrue(auto.force(1942280, "12345"))
-            self.assertEqual(run.call_args.args[0], ["flatpak", "enter", "12345", "steam", "steam://forceinputappid/1942280"])
+    def test_signed_activation(self):
+        with tempfile.TemporaryDirectory() as d:
+            tracker = auto.ActivationLog()
+            tracker.path = Path(d)/"controller.txt"
+            tracker.reset()
+            tracker.path.write_text("Queueing activation for controller: 1 app: -1119492166\n")
+            tracker.poll()
+            self.assertTrue(tracker.matches(3175475130))
+
+    def test_focus_changes_and_retry_policy(self):
+        game = 3175475130
+        desktop = auto.DESKTOP
+        self.assertTrue(auto.should_request(game, desktop, {game}, 12, 11, 10))
+        self.assertTrue(auto.should_request(desktop, game, {game}, 14, 13, 12))
+        self.assertTrue(auto.should_request(game, desktop, {game}, 16, 15, 14))
+        self.assertFalse(auto.should_request(game, game, {game}, 18, 15, 16))
+        self.assertTrue(auto.should_request(game, game, {game}, 36, 15, 16))
+        self.assertFalse(auto.should_request(desktop, None, set(), 100, 90, 0))
+        self.assertTrue(auto.should_request(desktop, game, set(), 100, 98, 95))
+        self.assertFalse(auto.should_request(game, desktop, {game}, 12, 11.9, 10))
+
+    def test_stable_client_identity(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            def process(pid, start, extest=False, flatpak=False):
+                p = root/str(pid)
+                p.mkdir()
+                (p/"comm").write_text("steam")
+                fields = ["S"]+["0"]*18+[str(start)]
+                (p/"stat").write_text(f"{pid} (steam) "+" ".join(fields))
+                (p/"maps").write_text("libextest.so" if extest else "")
+                if flatpak:
+                    (p/"root").mkdir()
+                    (p/"root/.flatpak-info").write_text("[Application]\nname=org.anatase.Steam\n")
+                return p
+            process(123, 50)
+            process(456, 100, flatpak=True)
+            process(789, 200, extest=True)
+            with patch.object(auto,"PROC",root):
+                self.assertEqual(auto.steam_instance(),(200,789))
+                process(999, 300, extest=True)
+                self.assertEqual(auto.steam_instance(),(200,789))
+                (root/"789"/"maps").write_text("")
+                (root/"999"/"maps").write_text("")
+                self.assertEqual(auto.steam_instance(),(100,456))
+
 
 class MetadataTests(unittest.TestCase):
     def test_binary_shortcut(self):
