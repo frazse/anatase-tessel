@@ -286,8 +286,11 @@ def binary_vdf(data):
         return result
     return obj()
 
+INSTALL_DIRS = {}
+
 def metadata():
     games={}
+    INSTALL_DIRS.clear()
     for root in (HOME/".local/share/Steam",HOME/".steam/steam",HOME/".var/app/org.anatase.Steam/.local/share/Steam"):
         if not root.is_dir(): continue
         libs=[root]
@@ -298,8 +301,13 @@ def metadata():
         for lib in libs:
             for f in (lib/"steamapps").glob("appmanifest_*.acf"):
                 try:
-                    app=int(f.stem.split("_")[-1]); name=field(f.read_text(errors="replace"),"name")
-                    if name: games[app]=(name,root,None)
+                    app=int(f.stem.split("_")[-1]); manifest=f.read_text(errors="replace")
+                    name=field(manifest,"name")
+                    directory=field(manifest,"installdir")
+                    if name:
+                        games[app]=(name,root,None)
+                        if directory and Path(directory).name == directory and directory not in (".",".."):
+                            INSTALL_DIRS[app]=(lib/"steamapps/common"/directory,name)
                 except (OSError,ValueError): pass
         for f in (root/"userdata").glob("*/config/shortcuts.vdf"):
             try:
@@ -310,16 +318,82 @@ def metadata():
             except (OSError,ValueError,struct.error,AttributeError): pass
     return games
 
+def image_size(path):
+    try:
+        from gi.repository import GdkPixbuf
+        _, w, h = GdkPixbuf.Pixbuf.get_file_info(str(path))
+        return w, h
+    except Exception:
+        return 0, 0
+
+def hashed_icon(cache, app):
+    candidates = []
+    for p in (cache/str(app)).glob("*"):
+        if not re.fullmatch(r"[a-fA-F0-9]{40}\.(?:jpg|jpeg|png)", p.name, re.I) or not p.is_file():
+            continue
+        w,h = image_size(p)
+        if w == h and 16 <= w <= 512:
+            candidates.append((w, str(p)))
+    return max(candidates)[1] if candidates else None
+
+def installed_executable(app):
+    info = INSTALL_DIRS.get(app)
+    if not info:
+        return None
+    directory,name = info
+    normalize = lambda s: re.sub(r"[^a-z0-9]", "", s.casefold())
+    names = {normalize(name), normalize(directory.name)} - {""}
+    matches = set()
+    try:
+        for folder in (directory, *[p for p in directory.iterdir() if p.is_dir() and not p.is_symlink()]):
+            for p in folder.iterdir():
+                if p.suffix.casefold() == ".exe" and normalize(p.stem) in names and p.is_file() and not p.is_symlink():
+                    matches.add(p)
+    except OSError:
+        return None
+    return next(iter(matches)) if len(matches) == 1 else None
+
+EXE_ICON_ATTEMPTS = {}
+
+def executable_icon(app):
+    exe = installed_executable(app)
+    if not exe:
+        return None
+    try:
+        import hashlib
+        s = exe.stat()
+        if s.st_size > 512*1024*1024:
+            return None
+        key = hashlib.sha256(os.fsencode(exe)+f":{s.st_size}:{s.st_mtime_ns}".encode()).hexdigest()[:20]
+        target = ICONS/f"steam-{app}-{key}.png"
+        if target.is_file():
+            return str(target)
+        if EXE_ICON_ATTEMPTS.get(app) == key:
+            return None
+        EXE_ICON_ATTEMPTS[app] = key
+        data = extract(exe.read_bytes())
+        count = struct.unpack_from("<H",data,4)[0]
+        if max((data[6+16*i] or 256 for i in range(count)), default=0) < 64:
+            return None
+        with tempfile.NamedTemporaryFile(suffix=".ico") as f:
+            f.write(data); f.flush()
+            return png(f.name,target)
+    except Exception:
+        return None
+
 def steam_icon(app,root,config):
     if config:
         for ext in ("png","jpg","jpeg"):
             p=config/"grid"/f"{app}_icon.{ext}"
             if p.is_file(): return str(p)
+    if not config:
+        icon = executable_icon(app)
+        if icon: return icon
     cache=root/"appcache/librarycache"
     for p in [cache/f"{app}_icon.jpg",cache/f"{app}_icon.png",
               *list((cache/str(app)).glob("*/icon.*")), *list((cache/str(app)).glob("icon.*"))]:
         if p.is_file(): return str(p)
-    return f"steam_icon_{app}"
+    return hashed_icon(cache,app) or f"steam_icon_{app}"
 
 def installed_classes():
     from gi.repository import Gio
@@ -334,12 +408,37 @@ def installed_classes():
 def entry(cls,name,icon,command,existing):
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}",cls) or cls in (".",".."): return
     path=APPS/f"{cls}.desktop"
-    if path.exists() or path.is_symlink() or cls.casefold() in existing: return
+    if path.is_symlink(): return
     if any(c in str(v) for v in (name,icon,command) for c in "\r\n\0"): return
     APPS.mkdir(parents=True,exist_ok=True)
     name=name.replace(chr(92),chr(92)*2)
     data=f"[Desktop Entry]\nType=Application\nName={name}\nExec={command}\nIcon={icon}\nStartupWMClass={cls}\nNoDisplay=true\nX-Anatase-Tessel-Generated=true\n"
     try:
+        if path.exists():
+            old = path.read_text()
+            if "X-Anatase-Tessel-Generated=true" not in old.splitlines(): return
+            current = next((line[5:] for line in old.splitlines() if line.startswith("Icon=")), "")
+            if current == str(icon): return
+            weak = current.startswith("steam_icon_") or current == "application-x-executable"
+            if "/appcache/librarycache/" in current:
+                weak = image_size(Path(current))[0] < 64
+            generated = current.startswith(str(ICONS)+"/")
+            if not (weak or generated) or not Path(icon).is_file(): return
+            if generated and not str(icon).startswith(str(ICONS)+"/"): return
+            if weak and not current.startswith("steam_icon_") and current != "application-x-executable" and image_size(Path(icon))[0] <= image_size(Path(current))[0]: return
+            updated = re.sub(r"^Icon=.*$", lambda _: "Icon="+str(icon), old, count=1, flags=re.M)
+            if updated != old:
+                with tempfile.NamedTemporaryFile(mode="w",dir=APPS,delete=False) as tmp:
+                    tmp.write(updated)
+                    temporary = Path(tmp.name)
+                try:
+                    if not path.is_symlink() and path.read_text() == old:
+                        os.replace(temporary,path)
+                        log(f"Updated {path.name}: [{icon}]")
+                finally:
+                    temporary.unlink(missing_ok=True)
+            return
+        if cls.casefold() in existing: return
         with path.open("x") as f: f.write(data)
         log(f"Added {path.name}: {name} [{icon}]")
         existing.add(cls.casefold())
@@ -401,7 +500,7 @@ def appimage_metadata(cls):
 
 def steam_command(app,config):
     gameid=(app << 32) | 0x02000000 if config else app
-    return f"flatpak run org.anatase.Steam steam://rungameid/{gameid}"
+    return f"/usr/bin/steam-tessel steam://rungameid/{gameid}"
 
 def standalone_umu_identity(cls, title):
     """Only identify an unambiguous Wine executable with UMU-specific markers.
@@ -466,13 +565,14 @@ def main():
     retry_after = {}
     while True:
         now = time.monotonic()
-        if now >= next_metadata:
+        refresh = now >= next_metadata
+        if refresh:
             games = metadata()
             next_metadata = now + 60
         existing = installed_classes()
         running = None
         original=set(existing)
-        for app,(name,root,config) in games.items():
+        for app,(name,root,config) in (games.items() if refresh else ()):
             if re.match(r"^(Proton(?:\s|$)|Steam Linux Runtime(?:\s|$)|Steamworks Common Redistributables$)",name,re.I): continue
             entry(f"steam_app_{app}",name,steam_icon(app,root,config),
                   steam_command(app,config),existing)

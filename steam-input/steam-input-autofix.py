@@ -320,9 +320,7 @@ def main():
                 if steam_instance() == instance and force(target, instance):
                     # Request accepted by CLI; queued activation is observed separately.
                     applied = target
-            # Do not keep forcing desktop layout when no game is running.
-            if not games:
-                applied = DESKTOP
+            # Keep the last requested game until desktop restoration is attempted.
             time.sleep(0.75)
     except KeyboardInterrupt:
         log("Stopping.")

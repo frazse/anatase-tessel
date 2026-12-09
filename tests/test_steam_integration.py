@@ -170,6 +170,30 @@ class MetadataTests(unittest.TestCase):
                 (p/"environ").write_bytes(b"SteamAppId=123\0")
                 self.assertIsNone(meta.standalone_umu_identity("Test_Game.exe", "private title"))
 
+    def test_hash_icon_and_upgrade(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            cache = root/"appcache/librarycache/123"
+            cache.mkdir(parents=True)
+            icon = cache/("a"*40+".jpg")
+            icon.touch()
+            with patch.object(meta, "image_size", return_value=(32,32)), patch.object(meta, "APPS",root/"apps"):
+                self.assertEqual(meta.steam_icon(123,root,None), str(icon))
+                meta.entry("steam_app_123","Game","steam_icon_123","false",set())
+                meta.entry("steam_app_123","Game",str(icon),"false",{"steam_app_123"})
+                p = meta.APPS/"steam_app_123.desktop"
+                self.assertIn("Icon="+str(icon),p.read_text())
+
+    def test_executable_match(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)/"Megabonk"
+            root.mkdir()
+            exe = root/"Megabonk.exe"
+            exe.touch()
+            (root/"Uninstall.exe").touch()
+            with patch.object(meta,"INSTALL_DIRS",{3405340:(root,"Megabonk")}):
+                self.assertEqual(meta.installed_executable(3405340),exe)
+
     def test_non_pe_rejected(self):
         with self.assertRaises(ValueError):
             meta.extract(b"not an executable")
