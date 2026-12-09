@@ -100,7 +100,7 @@ RUN if ! command -v umu-run >/dev/null 2>&1; then \
             tar -xf /tmp/umu-release/umu.tar -C /tmp/umu-release --strip-components=1 && \
             install -Dm755 /tmp/umu-release/umu-run /usr/bin/umu-run && \
             curl --fail --location --retry 3 -o /tmp/umu-release/LICENSE https://raw.githubusercontent.com/Open-Wine-Components/umu-launcher/cf3d1b107147480c447ffbfb3f789dc74335074c/LICENSE && \
-            echo '3972dc9744f6499f0b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  /tmp/umu-release/LICENSE' | sha256sum --strict -c - && \
+            echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  /tmp/umu-release/LICENSE' | sha256sum --strict -c - && \
             install -m644 /tmp/umu-release/LICENSE /usr/share/licenses/umu-launcher/LICENSE && \
             rm -rf /tmp/umu-release || exit 1; \
         fi; \
