@@ -1,33 +1,4 @@
 #!/usr/bin/env bash
-# Tessel-specific launch: do not modify Flatpak overrides or Gamemode.
-set -euo pipefail
-case "${XDG_CURRENT_DESKTOP:-}" in
-    *Tessel*|*tessel*) ;;
-    *) exec flatpak run org.anatase.Steam "$@" ;;
-esac
-if [[ "${ANATASE_TESSEL_DISABLE_EXTEST:-0}" == 1 ]]; then
-    exec flatpak run org.anatase.Steam "$@"
-fi
-# The tested Flatpak can read the user's home. Use a private, versioned directory.
-base="$HOME/.local/share/anatase-tessel/extest-f4455a8"
-umask 077
-mkdir -p "$base"
-for path in lib64 lib/x86_64-linux-gnu; do
-    mkdir -p "$base/$path"
-    if ! cmp -s "/usr/libexec/anatase-tessel/extest/libextest-64.so" "$base/$path/libextest.so"; then
-        install -m 0644 "/usr/libexec/anatase-tessel/extest/libextest-64.so" "$base/$path/libextest.so"
-    fi
-done
-for path in lib lib32 lib/i386-linux-gnu lib/i686-linux-gnu; do
-    mkdir -p "$base/$path"
-    if ! cmp -s "/usr/libexec/anatase-tessel/extest/libextest-32.so" "$base/$path/libextest.so"; then
-        install -m 0644 "/usr/libexec/anatase-tessel/extest/libextest-32.so" "$base/$path/libextest.so"
-    fi
-done
-# glibc expands the literal $LIB to the current process's library directory.
-preload="$base/\$LIB/libextest.so"
-if ! flatpak run --command=sh org.anatase.Steam -c 'test -r "$1/lib64/libextest.so" && test -w /dev/uinput' sh "$base"; then
-    echo "Extest unavailable in Steam sandbox; launching normally." >&2
-    exec flatpak run org.anatase.Steam "$@"
-fi
-exec flatpak run --env=LD_PRELOAD="$preload" org.anatase.Steam "$@"
+# Compatibility entry point for launchers migrated by earlier images.
+# Upstream Tessel now handles XTEST through native EIS; no preload.
+exec flatpak run org.anatase.Steam "$@"

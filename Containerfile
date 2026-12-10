@@ -44,8 +44,7 @@ RUN chmod 0755 /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return
     && bash -n /usr/libexec/anatase-tessel/tessel-session-launch /usr/bin/return-to-gamemode \
     && desktop-file-validate /usr/share/applications/return-to-gamemode.desktop
 
-# Install the pinned Extest libraries and Tessel-only Steam Input integration.
-COPY .extest-libs/ /usr/libexec/anatase-tessel/extest/
+# Native upstream XTEST/EIS; retain a compatibility launcher for migrated desktop files.
 COPY steam-input/steam-input-autofix.py /usr/libexec/anatase-tessel/steam-input-autofix.py
 COPY steam-input/steam-tessel /usr/bin/steam-tessel
 COPY steam-input/steam-launcher-integration.py /usr/libexec/anatase-tessel/steam-launcher-integration.py
@@ -60,16 +59,14 @@ RUN chmod 0755 /usr/bin/steam-tessel \
     && sed 's/^OnlyShowIn=Tessel;$/OnlyShowIn=X-Tessel;/' /usr/share/applications/steam-tessel.desktop > /tmp/tessel-desktop-validation/steam-tessel.desktop \
     && sed 's/^OnlyShowIn=Tessel;$/OnlyShowIn=X-Tessel;/' /etc/xdg/autostart/tessel-steam-input.desktop > /tmp/tessel-desktop-validation/tessel-steam-input.desktop \
     && desktop-file-validate /tmp/tessel-desktop-validation/*.desktop \
-    && rm -rf /tmp/tessel-desktop-validation \
-    && (cd /usr/libexec/anatase-tessel/extest && sha256sum --strict -c SHA256SUMS)
+    && rm -rf /tmp/tessel-desktop-validation
 
-# Resolve game and AppImage identities on demand; the shell monitors catalog changes.
+# Keep optional metadata helper installed but do not autostart it: upstream resolves identities.
 COPY steam-input/application-metadata.py /usr/libexec/anatase-tessel/application-metadata.py
 COPY steam-input/tessel-application-metadata.service /usr/lib/systemd/user/tessel-application-metadata.service
 RUN python3 -m py_compile /usr/libexec/anatase-tessel/application-metadata.py \
     && rm -rf /usr/libexec/anatase-tessel/__pycache__ \
-    && python3 -c 'from gi.repository import Gio, GdkPixbuf' \
-    && sed -i 's|^Exec=/usr/bin/systemctl --user start --no-block tessel-steam-input.service$|Exec=/usr/bin/systemctl --user start --no-block tessel-steam-input.service tessel-application-metadata.service|' /etc/xdg/autostart/tessel-steam-input.desktop
+    && python3 -c 'from gi.repository import Gio, GdkPixbuf'
 
 # HHD must track our registry channel, not the upstream Anatase fallback.
 ARG IMAGE_CHANNEL=latest

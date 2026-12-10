@@ -35,7 +35,7 @@ jobs:
       candidate: ${{ steps.check.outputs.candidate }}
     steps:
       - uses: actions/checkout@v6
-      - name: Compare upstream packaging and check local shell patch
+      - name: Compare upstream packaging
         id: check
         run: |
           set -euo pipefail
@@ -52,15 +52,9 @@ jobs:
           fi
           git -C /tmp/tessel-upstream fetch --depth=1 origin "$pinned"
           git -C /tmp/tessel-upstream diff --stat "$pinned" "$candidate" -- distribution/fedora >> "$GITHUB_STEP_SUMMARY"
-          shellref=$(git -C /tmp/tessel-upstream show "$candidate:distribution/fedora/tessel-shell/tessel-shell.spec" | sed -nE 's/^%[{]![?]commit:%global commit ([0-9a-f]{40})[}]$/\1/p')
-          [[ $shellref =~ ^[0-9a-f]{40}$ ]]
-          git -C /tmp/tessel-upstream fetch --depth=1 origin "$shellref"
-          git -C /tmp/tessel-upstream checkout --detach "$shellref"
-          git -C /tmp/tessel-upstream apply --check "$GITHUB_WORKSPACE/patches/tessel-shell-catalog-refresh.patch"
-          echo "Shell patch applies to $shellref." >> "$GITHUB_STEP_SUMMARY"
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
   upstream-candidate:
-    needs: [upstream-check, regression-tests, extest]
+    needs: [upstream-check, regression-tests]
     if: needs.upstream-check.outputs.candidate != ''
     runs-on: ubuntu-latest
     env:
@@ -83,10 +77,6 @@ jobs:
             tessel-components-v1-${{ runner.arch }}-${{ env.BASE_DIGEST }}-
       - name: Build candidate RPMs
         run: bash prepare-rpms.sh "$BASE_PINNED"
-      - uses: actions/download-artifact@v4
-        with:
-          name: extest-libs
-          path: .extest-libs
       - name: Build unpublished candidate
         run: |
           podman build --pull=always --squash --file Containerfile --build-arg "BASE_IMAGE=$BASE_PINNED" --build-arg IMAGE_CHANNEL=steam-input-test --tag localhost/tessel-candidate .
@@ -98,53 +88,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run headless Steam integration tests
         run: python3 -m unittest discover -s tests -v
-  extest:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/cache@v4
-        id: extest-cache
-        with:
-          path: .extest-libs
-          key: extest-ubuntu22-rust190-f4455a815faf3b366fff149a9dcf3ff194e0b879-v1
-      - name: Fetch pinned Extest source
-        if: steps.extest-cache.outputs.cache-hit != 'true'
-        run: |
-          git init extest-source
-          git -C extest-source remote add origin https://github.com/Supreeeme/extest.git
-          git -C extest-source fetch --depth=1 origin f4455a815faf3b366fff149a9dcf3ff194e0b879
-          git -C extest-source checkout --detach FETCH_HEAD
-      - name: Install build tools
-        if: steps.extest-cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-multilib
-          rustup toolchain install 1.90.0 --profile minimal --target i686-unknown-linux-gnu,x86_64-unknown-linux-gnu
-      - name: Compile both architectures
-        if: steps.extest-cache.outputs.cache-hit != 'true'
-        run: |
-          cd extest-source
-          cargo +1.90.0 build --locked --release --target x86_64-unknown-linux-gnu
-          cargo +1.90.0 build --locked --release --target i686-unknown-linux-gnu
-          mkdir -p ../.extest-libs
-          cp target/x86_64-unknown-linux-gnu/release/libextest.so ../.extest-libs/libextest-64.so
-          cp target/i686-unknown-linux-gnu/release/libextest.so ../.extest-libs/libextest-32.so
-          cp LICENSE ../.extest-libs/LICENSE
-          cd ../.extest-libs
-          sha256sum libextest-*.so > SHA256SUMS
-      - name: Verify Extest artifacts
-        run: |
-          cd .extest-libs
-          file libextest-*.so
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: extest-libs
-          path: .extest-libs/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
   build:
-    needs: [extest, regression-tests]
+    needs: [regression-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -232,11 +177,6 @@ jobs:
           path: .tessel-rpms
           key: ${{ steps.rpm-cache.outputs.cache-primary-key }}
 
-      - uses: actions/download-artifact@v4
-        if: env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true'
-        with:
-          name: extest-libs
-          path: .extest-libs
 
       - name: Build and push
         # Only build on hash or version changes
@@ -262,8 +202,7 @@ jobs:
             test -s /usr/lib/systemd/user/tessel-steam-input.service
             test -s /usr/lib/systemd/user/tessel-application-metadata.service
             test -s /usr/lib/systemd/user/anatase-gamemode.service.d/90-tessel-display-cleanup.conf
-            grep -q tessel-application-metadata.service /etc/xdg/autostart/tessel-steam-input.desktop
-            cd /usr/libexec/anatase-tessel/extest
-            sha256sum --strict -c SHA256SUMS
+            ! grep -q tessel-application-metadata.service /etc/xdg/autostart/tessel-steam-input.desktop
+            test ! -d /usr/libexec/anatase-tessel/extest
           '
           podman push "$IMAGE"
