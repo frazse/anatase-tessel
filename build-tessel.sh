@@ -30,6 +30,15 @@ sed -i -E \
     -e 's/^Requires:[[:space:]]+ffmpeg-libs[[:space:]]*$/Requires:       (ffmpeg-libs or ffmpeg-free)/' \
     "$shell_spec"
 
+# Nobara's wallpaper package is distribution-specific. Upstream explicitly
+# supports falling back to the bundled Slate wallpaper on other distributions.
+# Folder recoloring is optional when papirus-folders is not available.
+meta_spec="$work/source/distribution/fedora/tessel-meta/tessel-meta.spec"
+sed -i -E \
+    -e 's/^Requires:[[:space:]]+nobara-community-wallpapers[[:space:]]*$/Recommends:     nobara-community-wallpapers/' \
+    -e 's/^Requires:[[:space:]]+papirus-folders[[:space:]]*$/Recommends:     papirus-folders/' \
+    "$meta_spec"
+
 # Resolve build dependencies using Anatase/Fedora repos only.
 dnf -y builddep "${specs[@]}"
 
