@@ -2,6 +2,19 @@
 # Keep the already-authenticated greetd session open for an explicit Game Mode
 # request. A normal logout, compositor crash or signal ends the session.
 set -u
+# Keep Game Mode's inherited environment unchanged after the desktop exits.
+original_gdk_wayland_disable=${GDK_WAYLAND_DISABLE-}
+original_gdk_wayland_disable_set=${GDK_WAYLAND_DISABLE+x}
+# ASUS ROG Flow Z13 (2025): GTK background-effect protocol can disconnect
+# shortcut-launched audio OSD clients. Scope the workaround to the Tessel
+# session and preserve other protocol exclusions. Do not change user configs.
+if [[ -r /sys/class/dmi/id/product_name ]] &&
+   [[ $(< /sys/class/dmi/id/product_name) == *GZ302EA* ]]; then
+    case ",${GDK_WAYLAND_DISABLE:-}," in
+        *,ext_background_effect_manager_v1,*) ;;
+        *) export GDK_WAYLAND_DISABLE="${GDK_WAYLAND_DISABLE:+$GDK_WAYLAND_DISABLE,}ext_background_effect_manager_v1" ;;
+    esac
+fi
 runtime=${XDG_RUNTIME_DIR:-}
 if [[ -z $runtime || ! -d $runtime || ! -O $runtime ]]; then
     exec /usr/lib/tessel/tessel-session-launch "$@"
@@ -41,6 +54,12 @@ flatpak kill org.anatase.Steam 2>/dev/null || true
 unset DISPLAY WAYLAND_DISPLAY XAUTHORITY TESSEL_WC_PID XDG_CONFIG_DIRS
 systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY TESSEL_WC_PID XDG_CONFIG_DIRS
 dbus-update-activation-environment DISPLAY= WAYLAND_DISPLAY= XAUTHORITY= TESSEL_WC_PID= XDG_CONFIG_DIRS= || true
+# Restore the original environment before entering Game Mode.
+if [[ $original_gdk_wayland_disable_set == x ]]; then
+    export GDK_WAYLAND_DISABLE="$original_gdk_wayland_disable"
+else
+    unset GDK_WAYLAND_DISABLE
+fi
 # This is the native Anatase launcher. Once Steam exits, greetd starts its
 # regular greeter again. No credentials or autologin configuration are changed.
 exec /usr/bin/anatase-gamemode-session
