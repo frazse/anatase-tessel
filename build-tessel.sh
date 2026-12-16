@@ -39,6 +39,9 @@ sed -i -E \
     -e 's/^Requires:[[:space:]]+papirus-folders[[:space:]]*$/Recommends:     papirus-folders/' \
     "$meta_spec"
 
+# PDF4QT is a Nobara dependency; allow Fedora's native PDF viewer instead.
+sed -i -E 's/^Requires:[[:space:]]+pdf4qt[[:space:]]*$/Requires:       (pdf4qt or papers)/' "$meta_spec"
+
 # Resolve build dependencies using Anatase/Fedora repos only.
 dnf -y builddep "${specs[@]}"
 

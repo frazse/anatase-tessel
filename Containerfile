@@ -7,6 +7,12 @@ RUN dnf -y install /tmp/tessel-rpms/*.rpm \
     && rm -rf /tmp/tessel-rpms \
     && dnf clean all
 
+# If PDF4QT is unavailable, the meta RPM can install Fedora Papers instead.
+# Give the upstream PDF default a fallback without replacing user settings.
+RUN if grep -Fqx 'application/pdf=io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.desktop;' /usr/share/applications/tessel-mimeapps.list; then \
+        sed -i 's|^application/pdf=io\.github\.JakubMelka\.Pdf4qt\.Pdf4QtViewer\.desktop;$|application/pdf=io.github.JakubMelka.Pdf4qt.Pdf4QtViewer.desktop;org.gnome.Papers.desktop;|' /usr/share/applications/tessel-mimeapps.list; \
+    fi
+
 # Enable Tessel's own greetd-based login manager.
 RUN systemctl enable --force tessel-login.service \
     && systemctl set-default graphical.target \
