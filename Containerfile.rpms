@@ -2,7 +2,7 @@ ARG BASE_IMAGE=i.anatase.org/base:stable
 FROM ${BASE_IMAGE}
 
 # Upstream packaging snapshot; update deliberately after a successful test.
-ARG TESSEL_REF=454cddfec7d8f1b99e238829a6ae7b46944af94c
+ARG TESSEL_REF=aabba864fe2fb2b5238e7deca9080957ff192050
 RUN dnf -y install git rpm-build rpmdevtools dnf5-plugins redhat-rpm-config \
     && dnf clean all
 COPY build-tessel.sh /usr/local/bin/build-tessel.sh

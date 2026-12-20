@@ -45,6 +45,23 @@ sed -i -E 's/^Requires:[[:space:]]+pdf4qt[[:space:]]*$/Requires:       (pdf4qt o
 # Resolve build dependencies using Anatase/Fedora repos only.
 dnf -y builddep "${specs[@]}"
 
+# Headless CI has no NVIDIA GPU. Xwayland's GLVND auto-selection crashed in
+# libnvidia-egl-gbm during the upstream window-icon test. Test scripts clear
+# their environment, but explicitly forward WLR_XWAYLAND. Pin Mesa only in
+# the test subprocess; the installed compositor and drivers are unchanged.
+wc_spec="$work/source/distribution/fedora/tessel-wc/tessel-wc.spec"
+test -x /usr/bin/Xwayland
+test -r /usr/share/glvnd/egl_vendor.d/50_mesa.json
+cat > "$work/headless-xwayland" <<'XWAYLAND_TEST'
+#!/bin/sh
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+export LIBGL_ALWAYS_SOFTWARE=1
+exec /usr/bin/Xwayland "$@"
+XWAYLAND_TEST
+chmod 0755 "$work/headless-xwayland"
+grep -Fxq '%meson_test' "$wc_spec"
+sed -i '/^%meson_test$/i export WLR_XWAYLAND=/var/tmp/tessel-build/headless-xwayland' "$wc_spec"
+
 # Upstream's vendor release assets may not be published. Recreate missing
 # archives from the exact spec-pinned source and Cargo.lock, as upstream does.
 export CARGO_HOME="$work/vendor-cargo-home"

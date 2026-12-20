@@ -156,7 +156,8 @@ jobs:
         run: bash prepare-rpms.sh "$BASE_PINNED"
 
       - name: Save component RPM cache
-        if: (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true'
+        # Preserve verified component slots even if a later RPM fails to build.
+        if: ${{ !cancelled() && (env.VERSION_MATCH != 'true' || env.COMMIT_MATCH != 'true') && steps.rpm-cache.outputs.cache-hit != 'true' && hashFiles('.tessel-component-cache/*/SHA256SUMS') != '' }}
         uses: actions/cache/save@v4
         with:
           path: .tessel-component-cache
