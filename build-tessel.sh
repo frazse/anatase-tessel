@@ -62,6 +62,15 @@ chmod 0755 "$work/headless-xwayland"
 grep -Fxq '%meson_test' "$wc_spec"
 sed -i '/^%meson_test$/i export WLR_XWAYLAND=/var/tmp/tessel-build/headless-xwayland' "$wc_spec"
 
+# BEGIN anatase-libinput-compat
+# libinput 1.33 added a camera lens-cover switch. Wlroots does not expose
+# this type; its existing bool conversion already ignores unknown events.
+# Scope the patch to the known source snapshot; do not disable warnings.
+if grep -Fqx '%{!?commit:%global commit 7ecba050246f1b003aa2cfaf1f27ddbbfabeb5e3}' "$wc_spec"; then
+    grep -q '^%autosetup -n ' "$wc_spec"
+    sed -i "/^%autosetup -n /a sed -i 's/switch (type) {/switch (type) { default: return false;/' components/wc/subprojects/wlroots/backend/libinput/switch.c" "$wc_spec"
+fi
+# END anatase-libinput-compat
 # Upstream's vendor release assets may not be published. Recreate missing
 # archives from the exact spec-pinned source and Cargo.lock, as upstream does.
 export CARGO_HOME="$work/vendor-cargo-home"
@@ -105,7 +114,24 @@ ensure_sources() {
 cache=/component-cache
 mkdir -p "$cache"
 envkey=$( { rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; sha256sum /usr/local/bin/build-tessel.sh; printf '%s\n' "${BASE_CACHE_KEY:?}"; } | sha256sum | cut -d' ' -f1)
+# BEGIN anatase-libinput-compat
+# Reuse build #49's cache only if removing these narrowly scoped additions
+# reproduces its exact builder script. Base and RPM dependency fingerprints
+# remain part of the key; tessel-wc always uses the new fingerprint.
+current_envkey=$envkey
+legacy_envkey=
+legacy_builder_sha=28c47492eb57d7b2967614055a1c64c168dbb2cba0fe289714eed3e80854c466
+if [[ $(sed '/^# BEGIN anatase-libinput-compat$/,/^# END anatase-libinput-compat$/d' /usr/local/bin/build-tessel.sh | sha256sum | cut -d' ' -f1) == "$legacy_builder_sha" ]]; then
+    legacy_envkey=$( { rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; printf '%s  /usr/local/bin/build-tessel.sh\n' "$legacy_builder_sha"; printf '%s\n' "${BASE_CACHE_KEY:?}"; } | sha256sum | cut -d' ' -f1)
+fi
+# END anatase-libinput-compat
 for spec in "${specs[@]}"; do
+# BEGIN anatase-libinput-compat
+    envkey=$current_envkey
+    if [[ -n $legacy_envkey && $spec != "$wc_spec" ]]; then
+        envkey=$legacy_envkey
+    fi
+# END anatase-libinput-compat
     key=$( { printf '%s\n' "$envkey"; (cd "$(dirname "$spec")"; find . -type f -print0 | sort -z | xargs -0 sha256sum); } | sha256sum | cut -d' ' -f1)
     slot="$cache/$key"
     if [[ -s "$slot/SHA256SUMS" ]] && (cd "$slot"; sha256sum --strict -c SHA256SUMS && test "$(find . -maxdepth 1 -name '*.rpm' | wc -l)" -eq "$(wc -l < SHA256SUMS)"); then
